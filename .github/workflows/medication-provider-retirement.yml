@@ -8,6 +8,8 @@ on:
       - 'api/health/state.js'
       - 'api/documents.js'
       - 'server-src/_lib/doctorai-core.cjs'
+      - 'server-src/health/**'
+      - 'server-src/medication/**'
       - 'data/medication/**'
       - 'docs/nz-medication-database.md'
       - '.env.example'
@@ -22,10 +24,20 @@ on:
       - 'welcome.css'
       - 'index.html'
       - 'medication-check-controller.js'
+      - 'health-alerts.js'
+      - 'health-alert-status.js'
+      - 'medication-alert-demo.html'
+      - 'medication-alert-demo.css'
+      - 'medication-alert-demo.js'
       - 'medication-list-template.html'
       - 'privacy.html'
       - 'public-mcp/api/mcp.js'
       - 'scripts/verify-medication-*'
+      - 'scripts/build-health-alerts.cjs'
+      - 'scripts/verify-health-alerts.cjs'
+      - 'scripts/verify-alert-status.cjs'
+      - 'scripts/verify-alerts-presentation.cjs'
+      - 'scripts/verify-zero-medication-alerts.cjs'
       - 'scripts/verify-local-medication-ui.cjs'
       - 'scripts/verify-retired-medication-providers.cjs'
       - 'scripts/verify-static-site.ps1'
@@ -69,6 +81,12 @@ jobs:
           node --check scripts/verify-medication-database.cjs
           node --check scripts/verify-medication-pipeline.cjs
           node --check scripts/verify-medication-evidence.cjs
+          node --check scripts/build-health-alerts.cjs
+          node --check server-src/health/alerts-engine.cjs
+          node --check server-src/medication/safety-engine.cjs
+          node --check health-alerts.js
+          node --check health-alert-status.js
+          node --check medication-check-controller.js
           node --check scripts/measure-medication-pipeline.cjs
           node --check scripts/verify-medication-scan.js
           node --check scripts/verify-local-medication-ui.cjs
@@ -99,6 +117,14 @@ jobs:
           node scripts/verify-local-medication-ui.cjs
           node scripts/verify-retired-medication-providers.cjs
           node scripts/verify-medication-scan.js
+      - name: Verify alert engine, UI status, and browser bundle parity
+        run: |
+          node scripts/verify-health-alerts.cjs
+          node scripts/verify-alert-status.cjs
+          node scripts/verify-alerts-presentation.cjs
+          node scripts/verify-zero-medication-alerts.cjs
+          node scripts/verify-medication-alert-demo.cjs
+          node scripts/build-health-alerts.cjs --check
       - name: Verify the production static site
         shell: pwsh
         run: ./scripts/verify-static-site.ps1

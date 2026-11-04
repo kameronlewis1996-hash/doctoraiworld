@@ -80,6 +80,15 @@ const allergy = review({ medications: ['amoxicillin'], allergies: ['penicillin']
 assert.ok(allergy.alerts.some(alert => alert.type === 'allergy' && alert.ruleId === 'penicillin-class'));
 const negatedAllergy = review({ medications: ['amoxicillin'], allergies: ['No penicillin allergy'] });
 assert.ok(!negatedAllergy.alerts.some(alert => alert.type === 'allergy'));
+for (const phrase of ['Penicillin allergy absent', 'Penicillin allergy is absent', 'Penicillin allergy is not present', 'Penicillin allergy ruled out']) {
+  const explicitlyNegative = review({ medications: ['amoxicillin'], allergies: [phrase] });
+  assert.ok(!explicitlyNegative.alerts.some(alert => alert.type === 'allergy'), `${phrase} must not become a positive allergy match`);
+  assert.equal(explicitlyNegative.status, 'unknown', `${phrase} must not imply a complete or clear check`);
+  assert.equal(explicitlyNegative.coverage.completeForRequest, false);
+}
+const questionPlusSeparateReaction = review({ medications: ['amoxicillin'], allergies: ['No penicillin allergy? Rash to amoxicillin'] });
+assert.ok(questionPlusSeparateReaction.alerts.some(alert => alert.type === 'allergy'), 'A separate explicit reaction phrase remains available for pharmacist review');
+assert.equal(questionPlusSeparateReaction.coverage.completeForRequest, false);
 
 assert.equal(resolveMedication('Nurofen 200 mg').ingredients[0]?.id, 'ibuprofen');
 assert.equal(resolveMedication('Trisul').ingredients.map(item => item.id).sort().join(','), 'sulfamethoxazole,trimethoprim');

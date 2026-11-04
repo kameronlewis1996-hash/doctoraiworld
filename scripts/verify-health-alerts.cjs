@@ -11,6 +11,7 @@ const { execFileSync } = require('node:child_process');
 const medicationEngine = require('../server-src/medication/safety-engine.cjs');
 const { createHealthAlertsEngine } = require('../server-src/health/alerts-engine.cjs');
 const pharmac = require('../data/medication/nz-pharmac-medicines.json');
+const seed = require('../data/medication/medication-safety.seed.json');
 const engine = createHealthAlertsEngine(medicationEngine);
 const root = path.resolve(__dirname, '..');
 const now = '2026-10-11T12:00:00Z';
@@ -56,6 +57,29 @@ check('medication-medication-catalogue-brand', () => {
   assert.equal(result.coverage.medications.resolved, 2);
 });
 check('duplicate-ingredient', () => assert.ok(has(evaluate({ medications: [label('d1', 'paracetamol'), label('d2', 'acetaminophen')] }), 'duplicate-ingredient')));
+check('duplicate-shared-ingredients-keep-distinct-identities', () => {
+  const medications = [
+    { ...label('combo-a', 'paracetamol'), activeIngredients: ['paracetamol', 'codeine'] },
+    { ...label('combo-b', 'paracetamol'), activeIngredients: ['paracetamol', 'codeine'] }
+  ];
+  const result = evaluate({ medications });
+  const duplicates = result.alerts.filter(item => item.type === 'duplicate-ingredient');
+  assert.equal(duplicates.length, 2, 'Both shared ingredients must remain visible');
+  assert.equal(new Set(duplicates.map(item => item.id)).size, 2, 'Stable alert identity must include the shared ingredient');
+  assert.deepEqual(new Set(duplicates.map(item => item.triggers.find(trigger => trigger.kind === 'ingredient')?.id)), new Set(['paracetamol', 'pharmac-codeine']));
+  for (const alert of duplicates) {
+    assert.deepEqual(alert.triggers.filter(trigger => trigger.kind === 'medication').map(trigger => trigger.id), ['combo-a', 'combo-b']);
+  }
+});
+check('strength-notice-links-by-medication-index-not-name-text', () => {
+  const result = evaluate({ medications: [
+    { id: 'same-name-first', name: 'Nurofen 200 mg', dose: '200 mg' },
+    { id: 'same-name-second', name: 'Nurofen 200 mg', dose: '400 mg' }
+  ] });
+  const notice = result.alerts.find(item => item.type === 'medication-detail' && /do not agree/.test(item.message));
+  assert.ok(notice, 'The mismatched strength notice should remain visible');
+  assert.deepEqual(notice.triggers.map(trigger => trigger.id), ['same-name-second']);
+});
 check('multi-medicine-rule-reaches-health-alerts-with-exact-triggers', () => {
   const catalogueLabel = (productId, ingredient) => {
     const product = pharmac.products.find(item => item.id === productId);
@@ -120,12 +144,41 @@ for (const value of ['Penicillin allergy?', 'Penicillin allergy? just asking', '
   assert.match(notice.message, /did not treat it as a confirmed allergy or as proof that there is no allergy/);
   assert.equal(result.coverage.allergyMedication.excludedOrUncertain, 1);
 });
+for (const value of ['Penicillin allergy absent', 'Penicillin allergy is absent', 'Penicillin allergy is not present', 'Penicillin allergy ruled out']) check(`negated-allergy-never-becomes-positive-${value}`, () => {
+  const result = evaluate({ medications: [label('pen', 'amoxicillin')], profile: { allergies: value } });
+  assert.ok(!has(result, 'allergy-medication'), 'An explicitly negative phrase is not a confirmed allergy match');
+  assert.ok(has(result, 'allergy-record-unconfirmed'), 'The negative entry remains visible as unverified, not as no known allergies');
+  assert.equal(result.coverage.allergyMedication.affirmative, 0);
+  assert.equal(result.coverage.allergyMedication.excludedOrUncertain, 1);
+});
+check('question-mark-allergy-phrase-does-not-hide-separate-reaction', () => {
+  const value = 'No penicillin allergy? Rash to amoxicillin';
+  const api = medicationEngine.review({ medications: ['amoxicillin'], allergies: [value] });
+  const health = evaluate({ medications: [label('amox', 'amoxicillin')], profile: { allergies: value } });
+  assert.ok(api.alerts.some(alert => alert.type === 'allergy'), 'The API check keeps the separate reaction statement visible');
+  assert.ok(has(health, 'allergy-medication'), 'The local adapter must not let the first question mark hide the later statement');
+  assert.ok(has(health, 'allergy-record-unconfirmed'), 'The question-mark entry remains explicitly uncertain');
+  assert.ok(health.alerts.find(alert => alert.type === 'allergy-medication').triggers.some(trigger => trigger.kind === 'allergy' && /rash to amoxicillin/i.test(trigger.value)));
+});
 check('negation-scope-stops-at-but', () => {
   const result = evaluate({ medications: [label('pen', 'amoxicillin'), label('ibu', 'ibuprofen')], profile: { allergies: 'No penicillin allergy but ibuprofen rash' } });
   assert.ok(!result.alerts.some(item => item.type === 'allergy-medication' && item.triggers.some(trigger => trigger.id === 'pen')));
   assert.ok(result.alerts.some(item => item.type === 'allergy-medication' && item.triggers.some(trigger => trigger.id === 'ibu')));
 });
 check('symptom-negation-scope-stops-at-but', () => assert.ok(has(evaluate({ timeline: [symptom('pos', 'No chest pain but swollen tongue')] }), 'urgent-symptom')));
+check('comma-separated-negative-and-positive-symptoms-remain-ambiguous', () => {
+  const result = evaluate({ timeline: [symptom('ambiguous-comma', 'No chest pain, swollen tongue')] });
+  assert.ok(!has(result, 'urgent-symptom'), 'Ambiguous comma scope must not be promoted to a high-urgency interpretation');
+  const notice = result.alerts.find(item => item.type === 'symptom-entry-unconfirmed');
+  assert.ok(notice, 'Ambiguous wording must not disappear as a no-alert result');
+  assert.equal(notice.severity, 'unknown');
+  assert.match(notice.message, /cannot tell which symptoms were present/);
+});
+check('coordinated-negative-symptom-list-stays-negated', () => {
+  const result = evaluate({ timeline: [symptom('negative-list', 'No severe difficulty breathing, chest pain, or swollen tongue')] });
+  assert.ok(!has(result, 'urgent-symptom'));
+  assert.ok(!has(result, 'symptom-entry-unconfirmed'), 'A coordinated negative list is not reinterpreted as separate positive symptoms');
+});
 for (const value of ['Swelling of my throat', 'My tongue is swollen', 'Severe difficulty breathing', "Sudden chest pain that won't go away", 'I can’t breathe', 'I cannot breathe', 'Severe chest pain']) check(`affirmative-warning-${value}`, () => {
   const result = evaluate({ timeline: [symptom('urgent', value)] });
   assert.ok(has(result, 'urgent-symptom'));
@@ -150,6 +203,15 @@ for (const extra of [{ date: '2025-10-10' }, { date: '2026-12-31' }, { date: '' 
   assert.ok(!has(evaluate({ medications: [label('war', 'warfarin')], timeline: [symptom('stale', 'Coughing up blood', extra)] }), 'symptom-medication'));
 });
 check('explicit-current-symptom-may-be-undated', () => assert.ok(has(evaluate({ timeline: [symptom('current', 'Gasping', { date: '', current: true })] }), 'urgent-symptom')));
+check('explicit-current-symptom-survives-record-cap', () => {
+  const timeline = Array.from({ length: 200 }, (_, index) => symptom(`old-${index}`, `Old symptom ${index}`, { date: '2026-10-01' }));
+  timeline.push(symptom('current-after-cap', 'Severe difficulty breathing', { date: '', current: true }));
+  const result = evaluate({ timeline });
+  const alert = result.alerts.find(item => item.type === 'urgent-symptom');
+  assert.ok(alert, 'An explicit current symptom is selected ahead of old records when the cap is reached');
+  assert.equal(alert.triggers[0].id, 'current-after-cap');
+  assert.equal(result.coverage.symptoms.omittedByLimit, 1, 'Omitted old records remain visible in coverage');
+});
 check('deleted-medicine-recalculates-pair', () => {
   const medications = [label('war', 'warfarin'), label('ibu', 'ibuprofen')];
   assert.ok(has(evaluate({ medications }), 'medication-medication-unassessed', 'medication-pair-unassessed'));
@@ -210,9 +272,53 @@ check('pure-input-no-mutation-stable-identities', () => {
   assert.equal(JSON.stringify(input), before);
   assert.deepEqual(left, right);
 });
+check('retained-external-rule-sources-preserve-links-and-rights', () => {
+  const cases = [
+    { ruleId: 'warfarin-sulfamethoxazole', medications: [label('war', 'warfarin'), label('sulfa', 'sulfamethoxazole')] },
+    { ruleId: 'oral-anticoagulant-ssri', medications: [label('war', 'warfarin'), label('ssri', 'sertraline')] },
+    { ruleId: 'ras-inhibitor-diuretic-nsaid-aki', medications: [label('ras', 'perindopril'), label('diuretic', 'furosemide'), label('nsaid', 'ibuprofen')] }
+  ];
+  for (const item of cases) {
+    const result = evaluate({ medications: item.medications });
+    const alert = result.alerts.find(value => value.ruleId === item.ruleId);
+    const expected = [...seed.interactionRules, ...seed.combinationRules].find(rule => rule.id === item.ruleId)?.source;
+    assert.ok(alert && expected, `Expected retained rule ${item.ruleId}`);
+    const source = alert.sources.find(value => value.publisher === expected.publisher);
+    assert.ok(source, `Expected source metadata for ${item.ruleId}`);
+    assert.equal(source.url, expected.url);
+    assert.equal(source.license, expected.license);
+    assert.equal(source.licenseUrl, expected.licenseUrl);
+    assert.equal(source.attribution, expected.attribution);
+    assert.equal(source.rightsBasis, expected.rightsBasis);
+  }
+});
+check('source-links-reject-untrusted-hosts-credentials-and-ports', () => {
+  const maliciousSources = [
+    { url: 'https://evil.example/source' },
+    { url: 'https://user@jamanetwork.com/source' },
+    { url: 'https://jamanetwork.com:8443/source' },
+    { url: 'http://jamanetwork.com/source' }
+  ];
+  for (const malicious of maliciousSources) {
+    const fakeEngine = {
+      review: ({ medications }) => ({
+        resolved: medications.map(item => ({ name: item.name, status: 'resolved', ingredients: [] })),
+        alerts: [],
+        coverage: { interactionRuleCount: 1, combinationRuleCount: 0, conditionRuleCount: 0 },
+        ruleset: { version: 'synthetic' }, datasetVersion: 'synthetic', catalogue: {}
+      }),
+      reviewResolved: () => ({ alerts: [{ type: 'interaction', severity: 'moderate', title: 'Synthetic rule', message: 'Synthetic result', ruleId: 'synthetic-rule', source: { publisher: 'Synthetic test source', ...malicious, license: 'CC BY 4.0', licenseUrl: 'https://evil.example/license', attribution: 'Synthetic attribution' } }] })
+    };
+    const result = createHealthAlertsEngine(fakeEngine).evaluate({ medications: [{ id: 'a', name: 'Synthetic A' }, { id: 'b', name: 'Synthetic B' }], now });
+    const source = result.alerts.find(item => item.ruleId === 'synthetic-rule')?.sources[0];
+    assert.equal(source?.url, undefined, 'Untrusted URLs must stay unlinked');
+    assert.equal(source?.licenseUrl, undefined, 'An untrusted licence URL must stay unlinked');
+    assert.equal(source?.attribution, 'Synthetic attribution', 'Text provenance can remain visible without an unsafe link');
+  }
+});
 check('official-source-links-only', () => {
   const results = [evaluate({ medications: [label('war', 'warfarin'), label('ibu', 'ibuprofen')], profile: { conditions: 'Asthma' }, timeline: [symptom('b', 'Coughing up blood')] }), ...pairs.map(([, left, right]) => evaluate({ medications: [label('l', left), label('r', right)] }))];
-  const allowed = new Set(['www.nhs.uk', 'sps.nhs.uk', 'www.medsafe.govt.nz', 'medsafe.govt.nz', 'www.accessdata.fda.gov', 'accessdata.fda.gov', 'schedule.pharmac.govt.nz']);
+  const allowed = new Set(['www.nhs.uk', 'sps.nhs.uk', 'www.medsafe.govt.nz', 'medsafe.govt.nz', 'www.accessdata.fda.gov', 'accessdata.fda.gov', 'schedule.pharmac.govt.nz', 'jamanetwork.com', 'pmc.ncbi.nlm.nih.gov', 'link.springer.com']);
   for (const alert of results.flatMap(result => result.alerts)) {
     assert.ok(alert.triggers.length && alert.nextAction && alert.message && alert.sources.length);
     for (const source of alert.sources.filter(item => item.url)) { const url = new URL(source.url); assert.equal(url.protocol, 'https:'); assert.ok(allowed.has(url.hostname)); }

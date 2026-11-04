@@ -45,6 +45,11 @@ releases[0]();await old;await duplicate;
 if(mutation==='edit'){assert.equal(racer.snapshot().result.resolved.length,1);assert.equal(issues(racer.snapshot().result).length,0);}else assert.equal(racer.snapshot().result,null);
 }
 const failing=new Controller({request:async()=>{throw new Error('Synthetic unavailable');}});await failing.update({...base,storageAllowed:false});await failing.setConsent(true);await failing.run();assert.equal(failing.snapshot().status,'unavailable');assert.equal(failing.snapshot().result,null);await failing.update({...base,storageAllowed:false});assert.equal(failing.snapshot().status,'unavailable','An unchanged open must not erase the failure or retry repeatedly');
+let timeoutCalls=0;
+const timedOut=new Controller({timeoutMs:5,request:(_payload,signal)=>{timeoutCalls++;return new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>reject(Object.assign(new Error('aborted'),{name:'AbortError'})),{once:true}));}});
+await timedOut.update({...base,storageAllowed:false});await timedOut.setConsent(true);await timedOut.run();
+assert.equal(timedOut.snapshot().status,'unavailable');assert.equal(timedOut.snapshot().result,null);assert.match(timedOut.snapshot().error,/timed out/i);
+await timedOut.update({...base,storageAllowed:false});assert.equal(timeoutCalls,1,'A timeout must not turn into a silent retry or stale result on reopening');
 for(const names of [['ibuprofen','warfarin'],['Nurofen','Marevan']]){const r=review({medications:names});assert.equal(r.status,'unknown');assert.equal(issues(r).length,0);assert.ok(r.alerts.some(a=>a.ruleId==='medication-pair-unassessed'&&a.severity==='unknown'));assert.match(r.disclaimer,/does not mean safe/i);}
 for(const name of ['fictional unknown medicine','Panadol Extra']){const r=review({medications:[name,'warfarin']});assert.equal(r.status,'unknown');assert.ok(r.coverage.unknown>0);assert.equal(issues(r).length,0);}
 const session=new Controller({...options});await session.update({...base,storageAllowed:false});await session.setConsent(true);await session.run();assert.equal(saved,null,'Device-storage opt-out must not persist results or consent');

@@ -1651,7 +1651,7 @@ For symptoms, offer only low-risk self-care and useful monitoring. Do not diagno
     }
     if (els.allergiesList) {
       const allergies = window.DoctorAITerminology?.allergyEntries(state.profile) || splitDetails(state.profile.allergies).map(substance => ({ substance, certainty: 'legacy' }));
-      els.allergiesList.innerHTML = allergies.length ? allergies.map(allergy => `<div class="allergy-row"><b>${escapeHTML(allergy.substance)}</b><span>${allergy.reaction ? escapeHTML(allergy.reaction) + ' · ' : ''}${escapeHTML(allergy.certainty === 'legacy' ? 'older entry, review certainty' : allergy.certainty)}</span></div>`).join('') : '<div class="empty-inline">No allergies added</div>';
+      els.allergiesList.innerHTML = allergies.length ? allergies.map(allergy => `<div class="allergy-row"><b>${escapeHTML(allergy.substance)}</b><span>${allergy.reaction ? escapeHTML(allergy.reaction) + ' · ' : ''}${escapeHTML(allergy.certainty === 'legacy' ? 'older entry, review certainty' : allergy.certainty)}</span></div>`).join('') : '<div class="empty-inline">Allergy status not recorded</div>';
     }
     if (els.providersList) {
       els.providersList.innerHTML = state.providers.length ? state.providers.map(provider => {
@@ -1966,6 +1966,14 @@ For symptoms, offer only low-risk self-care and useful monitoring. Do not diagno
     $$('[data-range]').forEach(button => button.classList.toggle('active', button.dataset.range === range));
   }
 
+  const healthAlertEvidenceHosts = new Set(['www.nhs.uk', 'sps.nhs.uk', 'www.medsafe.govt.nz', 'medsafe.govt.nz', 'www.accessdata.fda.gov', 'accessdata.fda.gov', 'schedule.pharmac.govt.nz', 'jamanetwork.com', 'pmc.ncbi.nlm.nih.gov', 'link.springer.com']);
+  function safeHealthAlertEvidenceHref(value, hosts = healthAlertEvidenceHosts) {
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && !url.username && !url.password && !url.port && hosts.has(url.hostname) ? url.href : '';
+    } catch { return ''; }
+  }
+
   function renderHealthAlerts() {
     const list = $('#alerts-list'), status = $('#alerts-status'), count = $('#alerts-count'), controls = $('#alerts-controls');
     if (!list || !status || !count) return;
@@ -2012,11 +2020,15 @@ For symptoms, offer only low-risk self-care and useful monitoring. Do not diagno
       const severity = ['urgent', 'high', 'moderate', 'low', 'info'].includes(alert.severity) ? alert.severity : 'info';
       const sources = (alert.sources || []).map(source => {
         const label = source.title || source.publisher || 'Rule information';
-        const url = String(source.url || '');
-        const reference = /^https:\/\/[^\s]+$/i.test(url) ? `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(label)}</a>` : `<span>${escapeHTML(label)}</span>`;
+        const url = safeHealthAlertEvidenceHref(String(source.url || ''));
+        const reference = url ? `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(label)}</a>` : `<span>${escapeHTML(label)}</span>`;
         const note = source.currentnessNote || source.sourceStatus || '';
         const checkedOn = source.checkedOn || source.linkCheckAttemptedOn || '';
-        return `<li>${reference}${checkedOn ? `<small>Source checked: ${escapeHTML(checkedOn)}</small>` : ''}${note ? `<small>${escapeHTML(note)}</small>` : ''}</li>`;
+        const licenseUrl = source.licenseUrl === 'https://creativecommons.org/licenses/by/4.0/' ? safeHealthAlertEvidenceHref(source.licenseUrl, new Set(['creativecommons.org'])) : '';
+        const license = source.license ? `<small>Licence: ${licenseUrl ? `<a href="${escapeHTML(licenseUrl)}" target="_blank" rel="noopener noreferrer">${escapeHTML(source.license)}</a>` : escapeHTML(source.license)}</small>` : '';
+        const attribution = source.attribution ? `<small>Attribution: ${escapeHTML(source.attribution)}</small>` : '';
+        const rightsBasis = source.rightsBasis ? `<small>Rights basis: ${escapeHTML(source.rightsBasis)}</small>` : '';
+        return `<li>${reference}${checkedOn ? `<small>Source checked: ${escapeHTML(checkedOn)}</small>` : ''}${note ? `<small>${escapeHTML(note)}</small>` : ''}${license}${attribution}${rightsBasis}</li>`;
       }).join('');
       return `<article class="hub-alert-card" data-severity="${severity}"><header><span class="hub-alert-icon" aria-hidden="true">${iconMarkup(severity === 'urgent' || severity === 'high' ? 'alert' : 'info')}</span><div><p class="card-kicker">${severity === 'urgent' ? 'Urgent concern in a recent entry' : severity === 'high' ? 'Contact a professional' : alert.type === 'interaction-coverage' ? 'Coverage information — not a detected interaction' : ['unknown', 'info'].includes(alert.severity) ? 'Information needing confirmation' : 'Review needed'}</p><h2 class="hub-alert-title">${escapeHTML(alert.title)}</h2></div></header><p>${escapeHTML(alert.message)}</p><details class="hub-alert-triggers"><summary>What triggered this</summary><ul>${(alert.triggers || []).map(trigger => `<li><span>${escapeHTML(trigger.label || trigger.kind)}:</span> ${escapeHTML(trigger.value)}</li>`).join('')}</ul></details><div class="hub-alert-next-action"><b>Next step</b><p>${escapeHTML(alert.nextAction)}</p></div>${sources ? `<details class="hub-alert-source"><summary>Rule and source information</summary><ul>${sources}</ul><small>Limited rule: ${escapeHTML(alert.ruleId)}. This notice does not establish a diagnosis or cause.</small></details>` : ''}</article>`;
     }).join('') : '<div class="empty-state"><b>No matching notices in the limited checks</b><p>This result does not confirm safety. Missing, unrecognised and unassessed details remain unknown. Add accurate details and ask a pharmacist or clinician about concerns.</p></div>';

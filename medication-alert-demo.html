@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#111c36">
+  <title>Medication alert demo | DoctorAI World</title>
+  <link rel="stylesheet" href="/medication-alert-demo.css?v=1">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to the demo</a>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="DoctorAI World home"><span class="brand-mark" aria-hidden="true">D</span><span>DoctorAI <b>World</b></span></a>
+    <span class="preview-badge"><span aria-hidden="true"></span>Showcase preview</span>
+  </header>
+
+  <main id="main-content" class="page-shell">
+    <section class="intro" aria-labelledby="page-title">
+      <p class="eyebrow">Medication alerts · technical showcase</p>
+      <h1 id="page-title">A careful view of medication alerts</h1>
+      <p class="intro-copy">Explore how the current limited rules report a match, an unknown medicine, an uncovered scope, or ambiguous wording. Each example runs through DoctorAI’s existing local alert engine.</p>
+      <div class="demo-notice" role="note">
+        <span class="notice-mark" aria-hidden="true">i</span>
+        <div><strong>Demo only · every record here is synthetic</strong><p>No patient information is used. Scenarios run in this page using bundled local rules; they are not saved or sent. This prototype is not a clinical decision tool and has not been clinically validated.</p></div>
+      </div>
+    </section>
+
+    <section class="workbench" aria-label="Interactive medication alert scenarios">
+      <aside class="scenario-panel" aria-labelledby="scenario-heading">
+        <p class="eyebrow">Fictional scenarios</p>
+        <h2 id="scenario-heading">Choose a scenario</h2>
+        <p class="panel-intro">The examples use the exact same limited rule engine as the local Health Hub alerts.</p>
+        <nav id="scenario-list" class="scenario-list" aria-label="Synthetic demo scenarios">
+          <button class="scenario-button" type="button" data-scenario="rule-match" aria-pressed="true"><span class="scenario-number">01</span><span><b>Retained rule match</b><small>Trace a limited medicine-pair prompt to its source</small></span><span class="scenario-arrow" aria-hidden="true">→</span></button>
+          <button class="scenario-button" type="button" data-scenario="unmapped" aria-pressed="false"><span class="scenario-number">02</span><span><b>Unmapped medicine</b><small>Keep an unknown identity outside ingredient checks</small></span><span class="scenario-arrow" aria-hidden="true">→</span></button>
+          <button class="scenario-button" type="button" data-scenario="no-match" aria-pressed="false"><span class="scenario-number">03</span><span><b>No matching rule</b><small>Show missing allergy data and limited coverage</small></span><span class="scenario-arrow" aria-hidden="true">→</span></button>
+          <button class="scenario-button" type="button" data-scenario="duplicate" aria-pressed="false"><span class="scenario-number">04</span><span><b>Shared ingredients</b><small>Keep each repeated ingredient and medicine link distinct</small></span><span class="scenario-arrow" aria-hidden="true">→</span></button>
+          <button class="scenario-button" type="button" data-scenario="ambiguous-note" aria-pressed="false"><span class="scenario-number">05</span><span><b>Ambiguous symptom note</b><small>Keep unclear comma wording visible as unknown</small></span><span class="scenario-arrow" aria-hidden="true">→</span></button>
+        </nav>
+        <div class="local-only-note"><span class="pulse-dot" aria-hidden="true"></span><span><b>Local demo run</b><small>0 health-data requests · no browser storage</small></span></div>
+      </aside>
+
+      <section class="result-panel" aria-labelledby="result-heading">
+        <div class="result-heading-row">
+          <div><p class="eyebrow">Scenario output</p><h2 id="result-heading">Retained rule match</h2></div>
+          <span class="demo-only-tag">DEMO ONLY</span>
+        </div>
+        <div id="scenario-result" class="scenario-result" role="status" aria-live="polite" aria-atomic="false">
+          <p>Loading the bundled local rule engine…</p>
+        </div>
+      </section>
+    </section>
+
+    <section class="status-guide" aria-labelledby="status-heading">
+      <div class="section-heading"><p class="eyebrow">How to read the output</p><h2 id="status-heading">A quiet result is never an all-clear</h2></div>
+      <div class="status-grid">
+        <article><span class="status-symbol status-found" aria-hidden="true">!</span><div><h3>Alert found</h3><p>A retained prompt matched these synthetic inputs. It is a reason for pharmacist or prescriber review, not a diagnosis.</p></div></article>
+        <article><span class="status-symbol status-unknown" aria-hidden="true">?</span><div><h3>Unknown or unassessed</h3><p>Identity, allergy status, wording, or rule coverage is incomplete. Unknown entries are not treated as safe or absent.</p></div></article>
+        <article><span class="status-symbol status-limited" aria-hidden="true">·</span><div><h3>No rule matched in scope</h3><p>No retained prompt matched this example. Other medicine pairs, dose, route, timing, and suitability remain outside these checks.</p></div></article>
+        <article><span class="status-symbol status-unavailable" aria-hidden="true">×</span><div><h3>Check unavailable</h3><p>The account-check controller reports timeouts or incomplete responses as unavailable and does not reuse a stale result.</p></div></article>
+      </div>
+    </section>
+
+    <section class="architecture" aria-labelledby="architecture-heading">
+      <div class="section-heading"><p class="eyebrow">Current architecture</p><h2 id="architecture-heading">Two separate paths, clear boundaries</h2></div>
+      <div class="architecture-grid">
+        <article class="architecture-card"><span class="architecture-icon" aria-hidden="true">01</span><div><h3>Local Health Hub alerts</h3><p>The browser bundle is generated from the shared health-alert and medication engines. It rechecks saved details locally and reports missing coverage. This demo calls that engine with synthetic fixtures only.</p><code>health-alerts.js ← server-src/health/alerts-engine.cjs</code></div></article>
+        <article class="architecture-card"><span class="architecture-icon" aria-hidden="true">02</span><div><h3>Optional account medication check</h3><p>A separate authenticated Pro workflow requires consent before sending a limited set of terms. It uses local retained rules; it does not query a live medicine interaction service.</p><code>medication-check-controller.js → /api/medication/safety</code></div></article>
+      </div>
+      <p class="coverage-footnote">The retained rule set is very small. New Zealand Formulary interaction checks require appropriate access and accreditation; no NZF interaction service is connected here. Clinical and pharmacist review are still required.</p>
+    </section>
+  </main>
+
+  <footer class="page-footer"><span>DoctorAI World · showcase preview</span><span>Limited prompts · synthetic inputs · no clinical approval claimed</span></footer>
+  <script defer src="/health-alerts.js?v=8"></script>
+  <script defer src="/health-alert-status.js?v=7"></script>
+  <script defer src="/medication-alert-demo.js?v=1"></script>
+</body>
+</html>

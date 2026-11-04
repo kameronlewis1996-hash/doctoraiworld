@@ -10,8 +10,9 @@
   const issues = result => (result?.alerts || []).filter(alert => ['interaction', 'allergy', 'contraindication', 'duplicate-ingredient'].includes(alert?.type) && !['unknown', 'info'].includes(alert.severity));
   const coverageNotices = result => (result?.alerts || []).filter(alert => alert?.type === 'interaction-coverage' || ['unknown', 'info'].includes(alert?.severity));
   class Controller {
-    constructor({ request, load = () => null, save = () => {}, remove = () => {}, onChange = () => {}, hash = digest, now = Date.now }) {
+    constructor({ request, load = () => null, save = () => {}, remove = () => {}, onChange = () => {}, hash = digest, now = Date.now, timeoutMs = 20000 }) {
       Object.assign(this, { request, load, save, remove, onChange, hash, now });
+      this.timeoutMs = Number.isSafeInteger(timeoutMs) && timeoutMs > 0 ? Math.min(timeoutMs, 120000) : 20000;
       this.generation = 0; this.requestId = 0; this.view = { status: 'not_checked', consent: false, active: false, result: null, checkedAt: null };
       this.restored = false; this.contextKey = ''; this.attemptedKey = ''; this.pending = null;
       this.lastLoginId = '';
@@ -115,7 +116,7 @@
       const keepPreviousNotice = loginRefresh && this.view.status === 'complete' && (issues(this.view.result).length > 0 || coverageNotices(this.view.result).length > 0) && this.now() - this.view.checkedAt < MAX_AGE;
       this.view.status = 'pending'; if (!keepPreviousNotice) { this.view.result = null; this.view.checkedAt = null; }
       this.view.error = ''; this.persist(); this.emit();
-      const timer = setTimeout(() => abort.abort(), 20000);
+      const timer = setTimeout(() => abort.abort(), this.timeoutMs);
       const operation = (async () => {
         try {
           const result = await this.request({ ...payload, consent: true }, signal);

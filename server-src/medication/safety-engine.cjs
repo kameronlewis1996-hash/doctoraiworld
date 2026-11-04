@@ -215,7 +215,7 @@ function distinctCombinationEntries(componentMatches) {
   return assign(0, new Set()) ? selected.slice() : null;
 }
 const sourceFor = rule => rule.source || { publisher: 'DoctorAI medication database' };
-const nonaffirmativeAllergy = /\b(?:no|not sure|not|without|denies?|denied|never|negative for|ruled out|free of|absence of|uncertain|uncertainty|unconfirmed|possible|possibly|potential|suspected|maybe|query|if|asked about|question of|history of|historical|previously|in the past|last year|childhood|used to|past episode|resolved|recovered from|family history|mother|father|sister|brother|parent|partner|child|son|daughter)\b/i;
+const nonaffirmativeAllergy = /\b(?:no|not sure|not|not present|absent|without|denies?|denied|never|negative for|ruled out|free of|absence of|no longer|gone|uncertain|uncertainty|unconfirmed|possible|possibly|potential|suspected|maybe|query|if|asked about|question of|history of|historical|previously|in the past|last year|childhood|used to|past episode|resolved|recovered from|family history|mother|father|sister|brother|parent|partner|child|son|daughter)\b/i;
 function positiveAllergyStatements(allergies) {
   return allergies.flatMap(allergy => (String(allergy || '').match(/[^;,\n.!?]+(?:\?)?/g) || [])
     .flatMap(statement => statement.split(/\b(?:but|however|except)\b/gi))
@@ -302,7 +302,7 @@ function reviewResolved({ resolved = [], allergies = [], conditions = [] } = {})
       const hasParacetamolProductDuplicateRule = matchingRuleIds.has('duplicate-paracetamol-containing-products');
       for (const ingredient of duplicateIngredients) {
         if (ingredient.id === 'paracetamol' && hasParacetamolProductDuplicateRule) continue;
-        alerts.push({ type: 'duplicate-ingredient', severity: 'high', title: 'Possible duplicate active ingredient', message: `${leftMedicine.name} and ${rightMedicine.name} both resolve to ${ingredient.name}.`, source: { publisher: 'DoctorAI ingredient resolution', recordVersion: 1 } });
+        alerts.push({ type: 'duplicate-ingredient', severity: 'high', title: 'Possible duplicate active ingredient', message: `${leftMedicine.name} and ${rightMedicine.name} both resolve to ${ingredient.name}.`, medicationIndexes: [leftIndex, rightIndex], ingredientId: ingredient.id, ingredientName: ingredient.name, source: { publisher: 'DoctorAI ingredient resolution', recordVersion: 1 } });
       }
       for (const rule of matchingRules) {
         if ((rule.suppressWhenRuleMatches || []).some(id => matchingRuleIds.has(id))) continue;
@@ -354,7 +354,9 @@ function reviewResolved({ resolved = [], allergies = [], conditions = [] } = {})
   const ambiguous = resolved.filter(item => item.matchState === 'ambiguous_or_incomplete').length;
   const mismatched = resolved.filter(item => item.matchState === 'name_label_mismatch').length;
   if (unknown.length) alerts.push({ type: 'unknown', severity: 'unknown', title: 'Medicine data incomplete', message: `No complete ingredient mapping is available for: ${unknown.join(', ')}. DoctorAI cannot determine whether these medicines clash.`, source: { publisher: 'DoctorAI medication database' } });
-  for (const item of resolved) if (item.status === 'resolved' && item.strength?.status === 'unverified') alerts.push({ type: 'strength-review', severity: 'unknown', title: 'Strength or dose not checked', message: `${item.name}: ${item.strength.reason}`, source: { publisher: 'DoctorAI local terminology', recordVersion: 1 } });
+  resolved.forEach((item, medicationIndex) => {
+    if (item.status === 'resolved' && item.strength?.status === 'unverified') alerts.push({ type: 'strength-review', severity: 'unknown', title: 'Strength or dose not checked', message: `${item.name}: ${item.strength.reason}`, medicationIndex, source: { publisher: 'DoctorAI local terminology', recordVersion: 1 } });
+  });
   const combinationRuleCount = (db.combinationRules || []).length;
   if (resolved.length) alerts.push({ type: 'coverage', severity: 'unknown', title: 'Interaction coverage is limited', message: `Medicine names are checked against NZ terminology, but only ${db.interactionRules.length} curated pairwise and ${combinationRuleCount} multi-medicine interaction rules are available. Other clashes, dose, timing, route, pregnancy, and condition risks may be missing. Matching every medicine does not make this a complete safety check.`, source: { publisher: 'DoctorAI medication database' } });
   const uniqueAlerts = Array.from(new Map(alerts.map(alert => [`${alert.type}|${alert.ruleId || ''}|${alert.message}`, alert])).values());

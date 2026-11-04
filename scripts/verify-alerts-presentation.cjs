@@ -12,10 +12,13 @@ const medicationEngine = require('../server-src/medication/safety-engine.cjs');
 
 const root = path.resolve(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'health-hub.js'), 'utf8');
+const evidenceStart = source.indexOf('  const healthAlertEvidenceHosts = ');
 const functionStart = source.indexOf('  function renderHealthAlerts() {');
 const functionEnd = source.indexOf('\n  function renderAll() {', functionStart);
-assert.ok(functionStart >= 0 && functionEnd > functionStart, 'The actual renderHealthAlerts function must be present.');
-const rendererSource = source.slice(functionStart, functionEnd).trim();
+assert.ok(evidenceStart >= 0 && functionStart > evidenceStart && functionEnd > functionStart, 'The actual evidence URL policy and renderHealthAlerts function must be present.');
+const evidencePolicySource = source.slice(evidenceStart, functionStart).trim();
+const rendererBody = source.slice(functionStart, functionEnd).trim();
+const rendererSource = `(() => { ${evidencePolicySource}\n${rendererBody}\nreturn renderHealthAlerts; })()`;
 const escapeDeclaration = source.match(/^\s*const escapeHTML = .*;$/m)?.[0];
 assert.ok(escapeDeclaration, 'The actual health-hub HTML escaping helper must be present.');
 const escapeExpression = escapeDeclaration.replace(/^\s*const escapeHTML = /, '').replace(/;$/, '');
@@ -50,6 +53,7 @@ function harness({ result, evaluate, missingEngine = false } = {}) {
       DoctorAIIcons: { hydrate() {} }
     },
     document: {},
+    URL,
     accountSessionVerification: 'verified',
     state: { profile: {}, medications: [], timeline: [], measurements: [], memoryDetails: [] },
     medicationCheckController: { snapshot: () => null },
@@ -92,7 +96,7 @@ const adversarialResult = {
     nextAction: payloads.nextAction,
     ruleId: payloads.ruleId,
     sources: [
-      { title: payloads.sourceTitle, url: 'https://source.example/rule?a=1&b=2', checkedOn: payloads.sourceCheckedOn, currentnessNote: payloads.sourceNote },
+      { title: payloads.sourceTitle, url: 'https://jamanetwork.com/rule?a=1&b=2', checkedOn: payloads.sourceCheckedOn, currentnessNote: payloads.sourceNote },
       { title: `Unsafe JavaScript source &`, url: 'javascript:alert(1)', sourceStatus: 'synthetic' },
       { title: 'Plain HTTP source', url: 'http://insecure.example/path', sourceStatus: 'synthetic' },
       { publisher: payloads.sourcePublisher, sourceStatus: 'synthetic' }
@@ -181,6 +185,7 @@ check('only HTTPS source URLs become links', () => {
   assert.equal(hrefs.length, 2, 'The secure alert source and catalogue source should be linked.');
   for (const href of hrefs) assert.match(href, /^https:\/\//i);
   assert.doesNotMatch(html, /href="(?:javascript|http):/i);
+  assert.match(html, /jamanetwork\.com\/rule\?a=1&amp;b=2/);
   assert.match(html, /Unsafe JavaScript source &amp;/);
   assert.match(html, /Plain HTTP source/);
   assert.match(html, /rel="noopener noreferrer"/);
@@ -221,6 +226,11 @@ check('actual engine structured licence and dated source evidence render', () =>
   const alertHTML = nodes['#alerts-list'].innerHTML;
   const coverageHTML = nodes['#alerts-controls'].innerHTML;
   assert.match(alertHTML, /Source checked: 2026-10-13/);
+  assert.match(alertHTML, /pmc\.ncbi\.nlm\.nih\.gov/);
+  assert.match(alertHTML, /Licence:/);
+  assert.match(alertHTML, /CC BY 4\.0/);
+  assert.match(alertHTML, /Attribution:/);
+  assert.match(alertHTML, /Rights basis:/);
   assert.match(coverageHTML, /<a href="https:\/\/creativecommons\.org\/licenses\/by\/4\.0\/"[^>]*>CC BY 4\.0<\/a>/);
   assert.match(coverageHTML, /Context source URLs checked 2026-10-11/);
 });
