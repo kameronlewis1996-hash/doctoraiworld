@@ -1,4 +1,8 @@
 const handlers = {
+  'imported-rules-review': () => {
+    const core = require('../../server-src/_lib/doctorai-core.cjs');
+    return require('../../server-src/staff/imported-rules-review.cjs').createImportedRulesReviewHandler({ core });
+  },
   'grant-pro': () => require('../../server-src/staff/grant-pro.js'),
   'redeem-pro': () => require('../../server-src/staff/redeem-pro.js'),
   'revoke-pro': () => import('../../server-src/staff/revoke-pro.mjs').then(module => module.default || module),
