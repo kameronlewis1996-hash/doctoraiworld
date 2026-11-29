@@ -1,0 +1,5 @@
+/* Homepage only: keep sponsored content visually separate from health resources. */
+.doctorai-homepage .home-sponsorship{grid-column:1/-1;padding-top:18px;border-top:1px solid var(--home-line)}
+.doctorai-homepage .home-sponsorship h2{margin:0;color:var(--home-blue);font-size:12px;line-height:1.5;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.doctorai-homepage .home-sponsorship a{display:inline-flex;align-items:center;min-height:44px;color:var(--home-ink);font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.doctorai-homepage .home-sponsorship p{margin:0;font-size:14px;line-height:1.5}
