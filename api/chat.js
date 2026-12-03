@@ -2,12 +2,13 @@ const safetyPrompt = `You are DoctorAI, a medication information assistant. Resp
 const core = require('../server-src/_lib/doctorai-core.cjs');
 
 const responseStyles = {
-  short: { maxOutputTokens: 260, instruction: 'Answer briefly in roughly 2 to 4 short paragraphs or bullets. Lead with the most useful point and do not pad the answer.' },
-  medium: { maxOutputTokens: 700, instruction: 'Give a balanced, easy-to-scan answer with enough explanation to be useful. Use short headings or bullets only when they improve clarity.' },
-  detailed: { maxOutputTokens: 1300, instruction: 'Give a thorough but readable answer. Explain relevant context, uncertainties, and practical questions to ask a qualified professional. Use headings or bullets when useful and do not pad the answer.' }
+  short: { maxOutputTokens: 900, instruction: 'Answer briefly in roughly 2 to 4 short paragraphs or bullets. Lead with the most useful point and do not pad the answer.' },
+  medium: { maxOutputTokens: 1500, instruction: 'Give a balanced, easy-to-scan answer with enough explanation to be useful. Use short headings or bullets only when they improve clarity.' },
+  detailed: { maxOutputTokens: 2400, instruction: 'Give a thorough but readable answer. Explain relevant context, uncertainties, and practical questions to ask a qualified professional. Use headings or bullets when useful and do not pad the answer.' }
 };
 
 function responseText(payload) {
+  if (payload?.status && payload.status !== "completed") return "";
   // Responses can arrive as output_text, or as output items containing
   // output_text/refusal parts. Be deliberately strict: never render an
   // object, annotation, or provider error as user-facing answer text.
@@ -122,7 +123,11 @@ module.exports = async function chat(req, res) {
   const responseStyle = responseStyles[responseLength];
   const instructions = `${safetyPrompt}\n\nResponse length requested by the user: ${responseLength}. ${responseStyle.instruction}${memoryPrompt}`;
   const wantsStream = body.stream === true;
-  const providerPayload = { model: process.env.OPENAI_MODEL || 'gpt-5-mini', instructions, input: messages, max_output_tokens: responseStyle.maxOutputTokens, stream: wantsStream };
+  const model = process.env.OPENAI_MODEL || 'gpt-5-mini';
+  const providerPayload = {
+    model, instructions, input: messages, max_output_tokens: responseStyle.maxOutputTokens, stream: wantsStream,
+    ...(/^gpt-5-mini(?:-|$)/.test(model) ? { reasoning: { effort: 'low' } } : {})
+  };
   const fetchFallbackAnswer = async () => {
     const fallbackResponse = await requestProvider({ ...providerPayload, stream: false }, { retry: false });
     if (!fallbackResponse.ok) return '';
@@ -149,6 +154,7 @@ module.exports = async function chat(req, res) {
       let answer = '';
       let completedAnswer = '';
       let streamFailure = false;
+      let streamCompleted = false;
       const processEvent = block => {
         const data = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
         if (!data || data === '[DONE]') return;
@@ -165,7 +171,11 @@ module.exports = async function chat(req, res) {
             writeStreamEvent(res, { delta: remainder });
           }
         } else if (event.type === 'response.completed') {
+          streamCompleted = true;
           completedAnswer = responseText(event.response);
+        } else if (event.type === 'response.incomplete') {
+          streamFailure = true;
+          core.reportError('chat_stream_incomplete', { route: '/api/chat', provider: 'openai', code: event.response?.incomplete_details?.reason });
         } else if (event.type === 'error' || event.type === 'response.failed') {
           streamFailure = true;
           core.reportError('chat_stream_provider_error', { route: '/api/chat', provider: 'openai', type: event.type, code: event.code });
@@ -180,16 +190,18 @@ module.exports = async function chat(req, res) {
       } catch {
         streamFailure = true;
       }
+      streamFailure ||= !streamCompleted;
       if (streamFailure || !answer.trim()) {
         try {
           const fallbackAnswer = await fetchFallbackAnswer();
           if (fallbackAnswer) {
             answer = fallbackAnswer;
             writeStreamEvent(res, streamFailure ? { replace: fallbackAnswer } : { delta: fallbackAnswer });
+            streamFailure = false;
           }
         } catch {}
       }
-      if (!answer.trim()) writeStreamEvent(res, { error: 'DoctorAI could not finish the answer. Please try again.' });
+      if (streamFailure || !answer.trim()) writeStreamEvent(res, { error: 'DoctorAI could not finish the answer. Please try again.' });
       else writeStreamEvent(res, { done: true });
       return res.end();
     }
