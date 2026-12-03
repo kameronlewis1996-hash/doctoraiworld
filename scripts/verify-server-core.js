@@ -63,6 +63,51 @@ const request = { headers: { 'x-forwarded-for': '203.0.113.10' }, socket: {} };
   assert.equal(core.documentStorageToken(), 'preview-blob-test-token');
   assert.equal(await core.readHealthState(sampleAccount), null);
   assert.equal(previewFetches, 1);
+  const entitlementRecord = { email: sampleAccount.email, tier: "pro", exp: core.nowSeconds() + 600 };
+  const rawAccountKey = "doctorai:accounts:" + core.accountKey(sampleAccount);
+  const encodedAccountKey = encodeURIComponent(rawAccountKey);
+  const storage = new Map();
+  let lock = null;
+  global.fetch = async (url, options) => {
+    assert.ok(url.startsWith('https://preview-kv.example.invalid/'));
+    const command = JSON.parse(options.body);
+    if (url.endsWith('/pipeline')) {
+      assert.deepEqual(command, [["HGET", rawAccountKey, "entitlement"], ["HGET", encodedAccountKey, "entitlement"]]);
+      return Response.json(command.map(([, key]) => ({ result: storage.get(key) ?? null })));
+    }
+    if (command[0] === "SET") { lock = command[2]; return Response.json({ result: "OK" }); }
+    if (command[2] === 2) {
+      assert.equal(command[4], rawAccountKey);
+      assert.equal(command[5], lock);
+      storage.set(command[4], command[7]);
+    }
+    return Response.json({ result: 1 });
+  };
+  assert.equal(await core.saveEntitlement(sampleAccount, entitlementRecord), true);
+  assert.equal((await core.activeEntitlement(request, sampleAccount)).tier, "pro");
+  async function sealedEntitlement(record, updatedAt) {
+    const clock = Date.now;
+    try {
+      Date.now = () => updatedAt;
+      assert.equal(await core.saveEntitlement(sampleAccount, record), true);
+      return storage.get(rawAccountKey);
+    } finally {
+      Date.now = clock;
+    }
+  }
+  const olderGrant = await sealedEntitlement(entitlementRecord, 100);
+  const newerGrant = await sealedEntitlement(entitlementRecord, 150);
+  const revocation = await sealedEntitlement({ ...entitlementRecord, tier: "free", revokedAt: "2026-12-04" }, 200);
+  storage.clear();
+  storage.set(encodedAccountKey, olderGrant);
+  assert.equal((await core.activeEntitlement(request, sampleAccount)).tier, "pro", "Previously saved preview grants still work.");
+  storage.set(rawAccountKey, revocation);
+  assert.equal(await core.activeEntitlement(request, sampleAccount), null, "A newer revocation prevails over an older grant.");
+  storage.set(rawAccountKey, newerGrant);
+  storage.set(encodedAccountKey, revocation);
+  assert.equal(await core.activeEntitlement(request, sampleAccount), null, "A newer legacy revocation also prevails.");
+  storage.set(encodedAccountKey, "unreadable entitlement");
+  assert.equal(await core.activeEntitlement(request, sampleAccount), null, "Unreadable entitlement storage cannot authorize access.");
   process.env.VERCEL_ENV = 'production';
   assert.equal(core.documentStorageToken(), 'production-blob-test-token', 'Production must keep its existing Blob token.');
   console.log('Server core verification passed (durable limits, health-state validation and isolated Preview storage).');
