@@ -104,6 +104,17 @@ async function verifyMedicationFirstJourney(browser, base, width) {
   await page.getByRole('button', { name: 'Review summary' }).click();
   assert.match(await summary.innerText(), /Fictional observation <keep private until selected>/);
   await summary.waitFor();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copiedSummary = text; } } });
+    window.print = () => {
+      window.printedSummary = document.querySelector('#care-summary-print')?.textContent;
+      window.dispatchEvent(new Event('afterprint'));
+    };
+  });
+  await page.getByRole('button', { name: 'Copy summary' }).click();
+  await page.getByRole('button', { name: 'Print / save as PDF' }).click();
+  const shared = await page.evaluate(() => ({ copied: window.copiedSummary, printed: window.printedSummary, printRoot: !!document.querySelector('#care-summary-print') }));
+  check(shared.copied.includes('Fictional observation') && shared.printed.includes('Fictional observation') && !shared.printRoot, width + ': explicit copy and print use the reviewed summary and clean up');
   await screenshot(page, 'medication-summary-' + width + '.png');
   await page.keyboard.press('Escape');
   await nav.getByRole('button', { name: 'Home' }).click();
