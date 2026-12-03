@@ -64,73 +64,55 @@ async function storedMedicationByProductId(page, productId) {
   }, productId);
 }
 
-async function verifyRouteColorIdentity(browser, base, width) {
-  const context = await contextFor(browser, base, width, []);
+async function verifyMedicationFirstJourney(browser, base, width) {
+  const context = await contextFor(browser, base, width, [fictionalMedications[0]]);
   const page = await context.newPage();
   page.on('pageerror', error => report.errors.push(error.message));
-  await page.goto(base + '/health-hub#today', { waitUntil: 'networkidle' });
-  await page.waitForFunction(() => document.body.dataset.hubTheme === 'health');
-  check(await page.locator('#view-health').isVisible(), width + ': legacy Today opens My Health');
-  const fixtures = [
-    { route: 'medications', accent: '#0759b6', surface: '#e8f2ff', nav: 'medications' },
-    { route: 'health', accent: '#0759b6', surface: '#e8f2ff', nav: 'health' },
-    { route: 'visit-prep', accent: '#0759b6', surface: '#e8f2ff', nav: 'visit-prep' },
-    { route: 'profile', accent: '#0759b6', surface: '#e8f2ff', nav: 'profile' }
-  ];
-  const rgb = hex => 'rgb(' + parseInt(hex.slice(1, 3), 16) + ', ' + parseInt(hex.slice(3, 5), 16) + ', ' + parseInt(hex.slice(5, 7), 16) + ')';
-  for (const fixture of fixtures) {
-    await page.goto(base + '/health-hub#' + fixture.route, { waitUntil: 'networkidle' });
-    await page.waitForFunction(route => document.body.dataset.hubTheme === route, fixture.route);
-    await page.waitForTimeout(250);
-    await screenshot(page, 'category-' + fixture.route + '-' + width + '.png');
-    const colors = await page.evaluate(({ route, nav, width }) => {
-      const bodyStyle = getComputedStyle(document.body);
-      const navRoot = width > 800 ? '.primary-nav' : '.mobile-bottom-nav';
-      const tab = nav ? document.querySelector(navRoot + ' [data-view="' + nav + '"][aria-current="page"]') : null;
-      const sectionTab = route === 'health'
-        ? (width > 800 ? document.querySelector('#view-health [data-hub-panel-target][aria-current="page"]') : document.querySelector('#view-health [data-hub-section-select]'))
-        : null;
-      const headingAccent = route === 'today'
-        ? document.querySelector('#view-today .reference-intro h1 span')
-        : document.querySelector('#view-' + route + '> .page-heading .eyebrow');
-      return {
-        theme: document.body.dataset.hubTheme,
-        accent: bodyStyle.getPropertyValue('--hub-category-accent').trim(),
-        surface: bodyStyle.getPropertyValue('--hub-category-surface').trim(),
-        tabColor: tab ? getComputedStyle(tab).color : null,
-        tabSurface: tab ? getComputedStyle(tab).backgroundColor : null,
-        sectionTabColor: sectionTab ? getComputedStyle(sectionTab).color : null,
-        headingAccent: headingAccent ? getComputedStyle(headingAccent).color : null
-      };
-    }, { route: fixture.route, nav: fixture.nav, width });
-    check(colors.theme === fixture.route && colors.accent === fixture.accent && colors.surface === fixture.surface,
-      width + ': ' + fixture.route + ' page resolves its route palette');
-    if (fixture.nav) {
-      check(colors.tabColor === rgb(fixture.accent), width + ': ' + fixture.route + ' tab text matches its page accent');
-      check(colors.tabSurface === rgb(fixture.surface), width + ': ' + fixture.route + ' selected tab surface matches its page');
-    }
-    if (fixture.route === 'health') check(await page.locator('#view-health').isVisible(), width + ': My Health is the visible main page');
-    check(colors.headingAccent === rgb(fixture.accent), width + ': ' + fixture.route + ' page heading matches its category accent');
-    if (fixture.route === 'visit-prep' && width <= 800) {
-      await page.evaluate(() => document.querySelector('#view-visit-prep .reference-visit-actions .text-button')?.scrollIntoView({ block: 'end' }));
-      await page.waitForTimeout(50);
-      check(await page.evaluate(() => {
-        const action = document.querySelector('#view-visit-prep .reference-visit-actions .text-button')?.getBoundingClientRect();
-        const navigation = document.querySelector('.mobile-bottom-nav')?.getBoundingClientRect();
-        return Boolean(action && navigation && action.bottom <= navigation.top);
-      }), width + ': Visit Prep actions can scroll fully above the mobile navigation');
-    }
-  }
-  await page.goto(base + '/health-hub#appointments', { waitUntil: 'networkidle' });
-  await page.waitForFunction(() => document.body.dataset.hubTheme === 'diary');
-  const nested = await page.evaluate(width => {
-    const navRoot = width > 800 ? '.primary-nav' : '.mobile-bottom-nav';
-    const visit = document.querySelector(navRoot + ' [data-view="visit-prep"]');
-    const parent = document.querySelector('#hub-parent-link');
-    return { selected: visit?.getAttribute('aria-current'), parentView: parent?.dataset.view, parentText: parent?.textContent, parentHidden: parent?.hidden };
-  }, width);
-  check(nested.selected === 'page' && nested.parentView === 'visit-prep' && nested.parentText === 'Visit Prep' && !nested.parentHidden,
-    width + ': diary and appointments stay nested under Visit Prep');
+  await page.goto(base + '/', { waitUntil: 'networkidle' });
+  check(await page.locator('h1').innerText() === 'Know your medicines.', width + ': public medication positioning');
+  await page.locator('.home-actions').getByRole('link', { name: 'Scan a medicine · Pro' }).click();
+  await page.locator('#view-scan h1').waitFor();
+  await noOverflow(page, width + ': Scan');
+  const nav = page.locator(width > 800 ? '.primary-nav' : '.mobile-bottom-nav');
+  assert.deepEqual(await nav.getByRole('button').allTextContents(), ['Home', 'Scan', 'My Medicines', 'Safety', 'Profile']);
+  assert.equal(await nav.getByRole('button', { name: 'Scan' }).getAttribute('aria-current'), 'page');
+  await page.getByRole('button', { name: 'Enter medicine manually' }).click();
+  await page.locator('#quick-modal').waitFor();
+  await page.keyboard.press('Escape');
+  await nav.getByRole('button', { name: 'Safety' }).click();
+  await page.locator('#view-alerts h1').waitFor();
+  check(await page.locator('.hub-alert-coverage-caution').isVisible(), width + ': limitations visible on Safety without Pro');
+  await noOverflow(page, width + ': Safety');
+  await nav.getByRole('button', { name: 'My Medicines' }).click();
+  await page.locator('#medication-diary summary').click();
+  await page.locator('#medication-diary select').selectOption('fictional-one');
+  await page.locator('#medication-diary textarea').fill('Fictional observation <keep private until selected>.');
+  await page.getByRole('button', { name: 'Save observation' }).click();
+  assert.match(await page.locator('#medication-diary-entries').innerText(), /Fictional observation <keep private until selected>/);
+  check(await page.locator('#medication-schedule').isVisible(), width + ': reminders in My Medicines');
+  await page.locator('#view-medications').getByRole('button', { name: 'Medication summary' }).click();
+  await page.getByRole('button', { name: 'Build medication summary' }).click();
+  const choices = page.locator('[data-care-summary-form] input[type=checkbox]');
+  assert.equal(await page.locator('[data-care-summary-form] input:checked').count(), 0);
+  await choices.first().check();
+  await page.getByRole('button', { name: 'Review summary' }).click();
+  const summary = page.locator('#care-summary-reviewed');
+  assert.match(await summary.innerText(), /Fictional amber tablet/);
+  assert.doesNotMatch(await summary.innerText(), /Fictional observation/);
+  await page.getByRole('button', { name: 'Back to edit' }).click();
+  await choices.last().check();
+  await page.getByRole('button', { name: 'Review summary' }).click();
+  assert.match(await summary.innerText(), /Fictional observation <keep private until selected>/);
+  await summary.waitFor();
+  await screenshot(page, 'medication-summary-' + width + '.png');
+  await page.keyboard.press('Escape');
+  await nav.getByRole('button', { name: 'Home' }).click();
+  await page.locator('#view-home').getByRole('button', { name: 'Ask DoctorAI' }).click();
+  check(await page.getByRole('heading', { name: 'Ask about medicine information' }).isVisible(), width + ': medication Ask');
+  assert.equal(await page.locator('#view-health > .hub-panel-nav').isVisible(), false);
+  await nav.getByRole('button', { name: 'Profile' }).click();
+  check(await page.getByRole('button', { name: 'Privacy controls' }).last().isVisible(), width + ': privacy controls');
+  await screenshot(page, 'medication-profile-' + width + '.png');
   await context.close();
 }
 async function contextFor(browser, base, width, medications, options = {}) {
@@ -754,7 +736,7 @@ async function verifyEarlierNotesReview(browser, base) {
   const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel: 'msedge' }) });
   try {
     for (const width of [1440, 390, 320]) {
-      await verifyRouteColorIdentity(browser, base, width);
+      await verifyMedicationFirstJourney(browser, base, width);
       await verifySavedRows(browser, base, width);
       await verifyFormJourney(browser, base, width);
       await verifyPossibleReactionJourney(browser, base, width);
@@ -775,4 +757,4 @@ async function verifyEarlierNotesReview(browser, base) {
     await browser.close();
     server.close();
   }
-})().catch(error => { console.error(error); server.close(); process.exitCode = 1; });
+})().catch(error => { console.error(error); console.error(report.errors); server.close(); process.exitCode = 1; });
