@@ -34,11 +34,11 @@ assert.match(css, /min-height: 105px/);
 assert.match(html, /data-health-landing-account="signed-out" hidden/);
 assert.match(html, /data-health-landing-account="signed-in" hidden/);
 const bottom = html.match(/<nav class="mobile-bottom-nav"[\s\S]*?<\/nav>/)[0];
-assert.deepEqual([...bottom.matchAll(/data-view="([^"]+)"/g)].map(m=>m[1]),['health','medications','visit-prep','profile']);
+assert.deepEqual([...bottom.matchAll(/data-view="([^"]+)"/g)].map(m=>m[1]),['home','scan','medications','alerts','profile']);
 const landingAsset = html.match(/health-tool-landing\.css\?v=\d+/)?.[0];
 assert.ok(landingAsset);
 assert.ok(fs.readFileSync(path.join(root,'service-worker.js'),'utf8').includes(landingAsset), 'Worker caches the exact referenced landing version.');
-console.log('Health tool landing: actual account presentation checked in four states; six existing routes/icons, four bottom tabs, touch/focus CSS and cache inclusion verified. Source/VM checks only, not browser QA.');
+console.log('Health tool landing: actual account presentation checked in four states; six existing routes/icons, five bottom tabs, touch/focus CSS and cache inclusion verified. Source/VM checks only, not browser QA.');
 
 assert.ok(landingAsset);
 assert.match(css, /background-size: 100% 100%/);

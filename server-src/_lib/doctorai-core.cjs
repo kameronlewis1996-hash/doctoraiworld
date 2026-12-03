@@ -402,7 +402,7 @@ async function saveEntitlementWithLease(account, entitlement, lease) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify([
       'EVAL', ENTITLEMENT_SAVE_SCRIPT, 2,
-      lease.key, userHashKey('accounts', account), lease.token, 'entitlement', stored
+      lease.key, decodeURIComponent(userHashKey('accounts', account)), lease.token, 'entitlement', stored
     ])
   });
   return Number(raw.result) === 1;
@@ -419,10 +419,21 @@ async function releaseEntitlementLease(lease) {
 }
 
 async function readStoredEntitlement(account) {
-  const raw = await hget('accounts', account, 'entitlement');
-  const stored = raw && typeof raw === 'object' && raw.value ? raw.value : raw;
-  const entitlement = stored ? unseal(stored) : null;
-  return entitlement && entitlement.tier === 'pro' ? entitlement : null;
+  if (!storageConfigured()) return null;
+  const encodedKey = userHashKey('accounts', account);
+  // Earlier lease writes used a URL-encoded key literally in the JSON command.
+  // Read both keys so an earlier grant or a later revocation remains effective.
+  const rows = await redis('pipeline', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify([['HGET', decodeURIComponent(encodedKey), 'entitlement'], ['HGET', encodedKey, 'entitlement']])
+  });
+  if (!Array.isArray(rows) || rows.length !== 2 || rows.some(row => !row || !Object.hasOwn(row, 'result') || row.error)) return null;
+  const records = rows.map(({ result }) => result == null ? null : unseal(typeof result === 'object' && result.value ? result.value : result));
+  if (rows.some(({ result }, index) => result != null && !records[index])) return null;
+  const [current, legacy] = records;
+  const entitlement = !current || (legacy && (Number(legacy.updatedAt) || 0) > (Number(current.updatedAt) || 0)) ? legacy : current;
+  return entitlement?.tier === 'pro' ? entitlement : null;
 }
 
 async function activeEntitlement(request, account) {

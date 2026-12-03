@@ -62,7 +62,7 @@ body[data-hub-layout="reference"] #hub-shell #view-medications .library-card > .
   body[data-hub-layout="reference"] #hub-shell #category-bar .category-tab[aria-current="page"] { border-color: var(--hub-category-accent); background: var(--hub-category-surface); box-shadow: inset 3px 0 var(--hub-category-accent); color: var(--hub-category-accent); font-weight: 700; }
   body[data-hub-layout="reference"] #hub-shell #category-bar .category-tab > span:first-child { display: grid; place-items: center; flex: 0 0 26px; width: 26px; height: 26px; }
   body[data-hub-layout="reference"] #hub-shell #category-bar .category-tab svg { width: 22px; height: 22px; }
-  body[data-hub-layout="reference"] .mobile-bottom-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); padding-inline: 5px; }
+  body[data-hub-layout="reference"] .mobile-bottom-nav { grid-template-columns: repeat(5, minmax(0, 1fr)); padding-inline: 5px; }
   body[data-hub-layout="reference"][data-hub-theme] .mobile-bottom-nav > .mobile-bottom-nav-item[data-view] { min-width: 0; height: 62px; }
   body[data-hub-layout="reference"] .mobile-bottom-nav .mobile-bottom-nav-item > b { font-size: 11px; }
   body[data-hub-layout="reference"] #hub-shell .hub-breadcrumb { gap: 4px 8px; margin-bottom: 10px; font-size: 12px; }
@@ -90,3 +90,13 @@ body[data-hub-layout="reference"] #hub-shell #view-medications .library-card > .
 @media (forced-colors: active) {
   body[data-hub-layout="reference"] #hub-shell [aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+
+.medication-hub-feature { margin-block: 0 1rem; padding: clamp(1rem, 3vw, 2rem); }
+.medication-hub-feature h2 { margin-block: .5rem; }
+.medication-hub-actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.medication-home-tools { margin-block: 1rem; }
+#medication-diary-entries { overflow-wrap: anywhere; }
+
+/* Keep general records navigation available on its original pages. */
+body[data-hub-layout="reference"][data-hub-panel="ask"] #hub-shell #view-health > :is(.hub-panel-nav, .hub-section-picker) { display: none; }
+body[data-hub-layout="reference"] #hub-shell #view-home .medication-hub-feature { border-inline-start: 4px solid var(--hub-category-accent); }

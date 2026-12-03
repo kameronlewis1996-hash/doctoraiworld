@@ -40,7 +40,7 @@ const production = [
   between('  function openAppointmentModal(', '  function openProviderModal('),
   between('  function openMeasurementEditor(', '  function openMeasurementModal()'),
   between('  function openMeasurementModal()', '  function openHealthModal()'),
-  between('  function openCareSummary(', '  function printCareSummary('),
+  between('  function medicationObservations(', '  function printCareSummary('),
   between('  function handleModalSubmit(', '  function renderLocalMedicationDatabaseResult('),
   between('  async function handleClick(', '  function setupQuickAccessOrbit(')
 ].join('\n');
@@ -51,9 +51,10 @@ class FixtureDate extends Date {
   static now() { return now; }
 }
 class FixtureFormData {
-  constructor(form) { this.values = { ...form.values, ...(form.elements.since ? { since: form.elements.since.value } : {}) }; }
+  constructor(form) { this.values = { ...form.values }; this.entriesSelected = (form.choices || []).map(choice => choice.querySelector("input")).filter(input => input.checked).map(input => input.value); }
   entries() { return Object.entries(this.values)[Symbol.iterator](); }
   get(name) { return this.values[name] ?? null; }
+  getAll(name) { return name === "entry" ? this.entriesSelected : []; }
 }
 function appointmentForm(values, id = '') {
   const form = {
@@ -93,30 +94,16 @@ function prefilledForm(html) {
   return appointmentForm(values, opening['data-edit-appointment-id'] || '');
 }
 function briefForm(html) {
-  const count = { textContent: '' }, emptyAll = { hidden: false };
-  const focusField = { focused: false, focus() { this.focused = true; } };
-  const listeners = {};
-  const fields = [...html.matchAll(/<fieldset>([\s\S]*?)<\/fieldset>/g)].map(([, body]) => {
-    const choices = [...body.matchAll(/<label class="care-summary-choice"([^>]*)>([\s\S]*?)<\/label>/g)].map(([, extra, contents]) => {
-      const attrs = attributes(extra), input = { checked: false, value: attributes(contents.match(/<input\b[^>]*>/)[0]).value, matches: selector => selector === 'input[name="entry"]' };
-      return { html: contents, hidden: false, dataset: { briefDate: attrs['data-brief-date'] },
-        hasAttribute: name => Object.hasOwn(attrs, name), querySelector: selector => selector === 'input' ? input : null };
-    });
-    const empty = { hidden: false };
-    return { choices, hidden: false, querySelector: selector => selector === '[data-brief-empty]' ? empty : selector === '.care-summary-choice:not([hidden])' ? choices.find(choice => !choice.hidden) || null : null };
+  const questionField = { focused: false, focus() { this.focused = true; } };
+  const choices = [...html.matchAll(/<label class="care-summary-choice">([\s\S]*?)<\/label>/g)].map(([, contents]) => {
+    const input = { checked: false, value: attributes(contents.match(/<input\b[^>]*>/)[0]).value };
+    return { html: contents, querySelector: selector => selector === 'input' ? input : null };
   });
-  const choices = fields.flatMap(field => field.choices);
-  const since = attributes(html.match(/<input\b[^>]*name="since"[^>]*>/)[0]).value;
-  const form = {
-    values: { focus: '', questions: '', appointment: '' },
-    elements: { since: { value: since, addEventListener() {} } }, choices,
+  return {
+    values: { questions: '' }, elements: {}, choices,
     matches: selector => selector === '[data-care-summary-form]',
-    addEventListener: (type, listener) => { listeners[type] = listener; },
-    dispatchChange: target => listeners.change?.({ target }),
-    querySelectorAll: selector => selector === 'fieldset' ? fields : selector === '.care-summary-choice' ? choices : selector === '.care-summary-choice:not([hidden]) input:checked' ? choices.filter(choice => !choice.hidden && choice.querySelector('input').checked).map(choice => choice.querySelector('input')) : [],
-    querySelector: selector => selector === '[data-brief-count]' ? count : selector === '[data-brief-empty-all]' ? emptyAll : selector === '[name="focus"]' ? focusField : null
+    querySelector: selector => selector === '[name="questions"]' ? questionField : null
   };
-  return form;
 }
 function fixture(initial = {}) {
   const state = { medications: [], appointments: [], providers: [], timeline: [], measurements: [], documents: [], tasks: [], profile: {}, memoryEnabled: false, memoryDetails: [], ...clone(initial) };
@@ -125,6 +112,7 @@ function fixture(initial = {}) {
   const forbidden = () => { observed.forbiddenCalls++; throw new Error('Browser, network and real storage access are forbidden in this synthetic check.'); };
   const context = vm.createContext({
     state, Date: FixtureDate, FormData: FixtureFormData,
+    currentMedicationRecords: () => require("../medication-records.js").currentMedicines(state.medications),
     accountSessionReady: true, accountSessionVerification: 'verified', authUser: null, accountSyncState: 'not-signed-in', medicationAccountDataReady: false, cloudSyncEnabled: true,
     activeHealthDataOwner: 'guest', localHealthAccountScope: 'guest',
     splitDetails: value => String(value || '').split(',').map(item => item.trim()).filter(Boolean),
@@ -289,11 +277,7 @@ async function verifyAppointmentDateGroups() {
   assert.equal(f.observed.saves.length, 0, 'Grouping/rendering does not save derived state.');
 
   f.context.openCareSummary();
-  const appointmentSelect = f.modal().html.match(/<select name="appointment">([\s\S]*?)<\/select>/)?.[1];
-  assert.ok(appointmentSelect, 'Visit brief still exposes the explicit appointment picker.');
-  const optionValues = [...appointmentSelect.matchAll(/<option value="([^"]*)">/g)].map(([, value]) => value);
-  assert.deepEqual(optionValues, ['', ...records.map((_, index) => String(index))], 'Brief choices retain all saved appointments, including previous and date-needed records.');
-  for (const record of records) assert.ok(appointmentSelect.includes(escaped(record.title)), 'The selected-brief picker retains each saved appointment.');
+  assert.doesNotMatch(f.modal().html, /name="appointment"/, "The medication summary does not share appointment details.");
   assert.deepEqual(clone(f.state), before);
 
   const boundary = fixture({ appointments: [{ id: 'day-boundary', title: 'Fictional boundary visit', date: '2026-10-14', time: '00:01', status: 'upcoming' }] });
@@ -674,127 +658,42 @@ async function verifyLegacyNumericIDActions() {
   assert.equal(f.observed.forbiddenCalls, 0);
 }
 
-async function verifyProfileBrief() {
-  const profile = {
-    name: 'Fictional adult', bloodType: 'Fictional O positive',
-    conditions: 'Fictional condition <script>blocked</script>',
-    allergies: 'Fictional allergy & reaction', notes: 'Fictional profile note <two>'
-  };
-  const f = fixture({ profile });
-  f.context.openCareSummary();
-  const form = f.brief();
-  assert.equal(f.observed.reviewFocus, 1, 'Opening the visit brief focuses its current dialog title.');
-  const choices = form.choices.filter(choice => choice.html.includes('Fictional'));
-  assert.equal(choices.length, 4, 'The optional profile group offers conditions, allergies, blood type and notes.');
-  assert.ok(choices.every(choice => !choice.querySelector('input').checked), 'Profile information requires explicit selection.');
-  assert.match(form.querySelector('[data-brief-count]').textContent, /^0 of 4 saved records selected/, 'The visible count starts with no saved details selected.');
-  form.elements.since.value = '2026-10-14';
-  f.context.updateBriefPeriod(form);
-  assert.ok(choices.every(choice => !choice.hidden), 'Profile details without record dates remain available after the date filter changes.');
-  const condition = choices.find(choice => choice.html.includes('Conditions &amp; history'));
-  const allergy = choices.find(choice => choice.html.includes('Allergies &amp; reactions'));
-  assert.ok(condition.html.includes('older entry; status unreviewed') && allergy.html.includes('older entry; certainty unreviewed'), 'Legacy profile fields explicitly show their unreviewed status and certainty.');
-  condition.querySelector('input').checked = true;
-  form.dispatchChange(condition.querySelector('input'));
-  assert.match(form.querySelector('[data-brief-count]').textContent, /^1 of 4 saved records selected/, 'The count updates when a person selects an exact saved detail.');
-  form.values.focus = 'Review this fictional history';
-  submit(f.context, form);
-  const html = f.modal().html;
-  assert.equal(f.observed.reviewFocus, 2, 'Review moves keyboard focus to the updated dialog heading.');
-  assert.ok(html.includes('Conditions &amp; history: Fictional condition &lt;script&gt;blocked&lt;/script&gt; (older entry; status unreviewed)'), 'The explicitly chosen legacy profile detail reaches the reviewed brief with its uncertainty and escaping.');
-  for (const unselected of [profile.allergies, profile.bloodType, profile.notes, profile.name]) assert.ok(!html.includes(unselected), `Unselected profile detail is excluded: ${unselected}`);
-  assert.equal(f.observed.saves.length, 0, 'Selecting profile context for a brief does not rewrite saved records.');
-  await click(f.context, 'data-edit-care-summary');
-  assert.equal(f.observed.returnedForm, form, 'Back to edit restores the same checked choices without persisting them.');
-  assert.equal(form.querySelector('[name="focus"]').focused, true, 'Back to edit returns keyboard focus to the agenda field.');
-  assert.equal(condition.querySelector('input').checked, true);
-  f.observed.printRoot = { remove: () => f.observed.printRemoved++ };
-  f.context.discardPreparationDrafts(true);
-  assert.equal(vm.runInContext('careSummaryDraft', f.context), null, 'Cancel clears the prepared visit brief from memory.');
-  assert.equal(f.observed.printRemoved, 1, 'Cancel removes any temporary print copy.');
-  assert.ok(f.observed.printClassRemoved > 0, 'Cancel clears the temporary print state.');
-  assert.equal(f.observed.closes, 1, 'An account change closes the prepared dialog.');
-  assert.equal(f.observed.forbiddenCalls, 0);
-}
-
-function verifySymptomBrief() {
-  const symptom = { id: 'fictional-symptom-one', type: 'symptom', source: 'symptom-diary', name: 'Fictional <symptom>', date: '2026-10-13', time: '07:45', severity: 4, duration: 'Ten minutes', location: 'Left <side>', frequency: 'Twice & briefly', quality: 'Pressure "feeling"', associatedSymptoms: 'Fictional companion', impact: 'some', interventions: 'Rested <script>fictional</script>', context: 'After a fictional task', triggers: 'A recorded context', notes: 'Question & detail', description: 'DERIVED_DIARY_DESCRIPTION_MUST_NOT_APPEAR', opaqueMetadata: { secret: 'OPAQUE_METADATA_MUST_NOT_APPEAR' }, internalSecret: 'UNKNOWN_FIELD_MUST_NOT_APPEAR' };
-  const unchecked = { ...symptom, id: 'fictional-unchecked', date: '2026-10-12', name: 'UNCHECKED_SYMPTOM_MUST_NOT_APPEAR' };
-  const old = { ...symptom, id: 'fictional-old', date: '2026-08-01', name: 'DATE_EXCLUDED_SYMPTOM_MUST_NOT_APPEAR' };
-  const f = fixture({ timeline: [symptom, unchecked, old] });
-  f.context.openCareSummary();
-  const form = f.brief();
-  assert.ok(form.choices.every(choice => !choice.querySelector('input').checked), 'Saved symptoms require explicit selection.');
-  const selected = form.choices.find(choice => choice.html.includes(escaped(symptom.name)));
-  const excluded = form.choices.find(choice => choice.html.includes(old.name));
-  assert.ok(selected && !selected.hidden);
-  assert.ok(excluded.hidden, 'The original date filter still excludes older records.');
-  selected.querySelector('input').checked = true;
-  excluded.querySelector('input').checked = true;
-  form.values.focus = 'First concern';
-  form.values.questions = 'First question\nSecond question';
-  submit(f.context, form);
-  const html = f.modal().html;
-  for (const [label, value] of [['Where', symptom.location], ['Pattern', symptom.frequency], ['Feels like', symptom.quality], ['Alongside', symptom.associatedSymptoms], ['Impact', 'Some activities were harder'], ['Tried', symptom.interventions]]) assert.ok(html.includes(escaped(`${label}: ${value}`)), `Selected brief retains labelled ${label} detail.`);
-  for (const value of [symptom.name, symptom.date, symptom.time, 'Intensity: 4/10', symptom.duration, symptom.context, symptom.triggers, symptom.notes]) assert.ok(html.includes(escaped(value)), 'Selected brief retains the original symptom information.');
-  for (const sentinel of [unchecked.name, old.name, symptom.description, symptom.opaqueMetadata.secret, symptom.internalSecret]) assert.ok(!html.includes(sentinel), `Brief excludes unselected, filtered, derived or unknown information: ${sentinel}`);
-  assert.doesNotMatch(html, /<script>/, 'Selected symptom details stay escaped in the reviewed output.');
-  assert.ok(html.indexOf('What matters most') < html.indexOf('Questions to ask') && html.indexOf('Questions to ask') < html.indexOf('What I noticed'), 'Personal priorities precede the selected symptom records.');
-  assert.ok(html.indexOf('First question') < html.indexOf('Second question'), 'Question order is retained.');
-  assert.equal(f.observed.saves.length, 0, 'Preparing or reviewing a brief does not change saved health records.');
-  assert.equal(f.observed.forbiddenCalls, 0);
-
-  const legacy = fixture({ timeline: [
-    { id: 'legacy-one', type: 'symptom', title: 'Legacy fictional symptom', date: '2026-10-12', notes: 'Existing note', description: 'Distinct legacy detail' },
-    { id: 'legacy-two', type: 'symptom', title: 'Legacy matching symptom', date: '2026-10-11', notes: 'SAME_NOTE_TEXT', description: 'SAME_NOTE_TEXT' },
-    { id: 'legacy-three', type: 'symptom', title: 'Legacy description-only symptom', date: '2026-10-10', description: 'Description-only fallback' }
-  ] });
-  legacy.context.openCareSummary();
-  for (const choice of legacy.brief().choices) choice.querySelector('input').checked = true;
-  submit(legacy.context, legacy.brief());
-  const legacyHTML = legacy.modal().html;
-  for (const text of ['Notes: Existing note', 'Saved description: Distinct legacy detail', 'Saved description: Description-only fallback']) assert.ok(legacyHTML.includes(text), 'Legacy symptom details survive brief preparation.');
-  assert.equal(legacyHTML.split('SAME_NOTE_TEXT').length - 1, 1, 'Matching legacy descriptions are not repeated.');
-  assert.equal(legacy.observed.forbiddenCalls, 0);
-}
-
-function verifyStructuredProfileAndDiaryQuestions() {
+async function verifyMedicationSummary() {
   const f = fixture({
     profile: {
-      conditions: 'Current fictional condition only', allergies: 'Earlier compatibility allergy',
-      conditionEntries: [
-        { label: 'Current fictional condition', status: 'current', source: 'user' },
-        { label: 'Historical fictional condition', status: 'historical', source: 'user' }
-      ],
-      allergyEntries: [
-        { substance: 'Fictional pollen', reaction: 'Fictional rash', certainty: 'confirmed', source: 'user' },
-        { substance: 'Fictional cream', reaction: 'Uncertain itch', certainty: 'suspected', source: 'user' }
-      ]
+      conditions: "Private unrelated condition",
+      allergyEntries: [{ substance: "Fictional cream", reaction: "Uncertain <itch>", certainty: "suspected" }]
     },
+    medications: [{ id: "a", name: "Fictional medicine", dose: "10 mg" }],
     timeline: [
-      { id: 'fictional-q', type: 'question', source: 'user-question', date: '2026-10-13', description: 'Should I discuss my fictional sleep note?' },
-      { id: 'fictional-old-q', type: 'question', source: 'user-question', date: '2026-08-01', description: 'OLD_QUESTION_MUST_NOT_APPEAR' }
+      { id: "note", type: "medication", source: "medication-observation", date: "2026-10-13", title: "Fictional medicine", description: "An observation" },
+      { id: "other", type: "symptom", name: "Private unrelated symptom" }
     ]
   });
   f.context.openCareSummary();
   const form = f.brief();
-  const condition = form.choices.find(choice => choice.html.includes('Historical fictional condition'));
-  const allergy = form.choices.find(choice => choice.html.includes('Fictional cream'));
-  const question = form.choices.find(choice => choice.html.includes('Should I discuss'));
-  const oldQuestion = form.choices.find(choice => choice.html.includes('OLD_QUESTION'));
-  assert.ok(condition && allergy && question && oldQuestion);
-  assert.ok(!condition.html.includes('Current fictional condition') && !allergy.html.includes('Fictional pollen'), 'Each structured condition and allergy has its own choice.');
-  assert.ok(!condition.querySelector('input').checked && !allergy.querySelector('input').checked && !question.querySelector('input').checked);
-  assert.ok(oldQuestion.hidden, 'The default date window hides older diary questions.');
-  condition.querySelector('input').checked = true;
-  allergy.querySelector('input').checked = true;
-  question.querySelector('input').checked = true;
-  oldQuestion.querySelector('input').checked = true;
+  assert.equal(f.observed.reviewFocus, 1);
+  assert.equal(form.choices.length, 3);
+  assert.ok(form.choices.every(choice => !choice.querySelector("input").checked));
+  form.choices[1].querySelector("input").checked = true;
+  form.values.questions = "A question for my pharmacist";
   submit(f.context, form);
-  const html = f.modal().html;
-  for (const text of ['Historical fictional condition (historical)', 'Fictional cream; reaction: Uncertain itch (possible reaction)', 'Should I discuss my fictional sleep note?']) assert.ok(html.includes(text), `Reviewed brief preserves selected status or question: ${text}`);
-  for (const text of ['Current fictional condition', 'Fictional pollen', 'OLD_QUESTION_MUST_NOT_APPEAR', 'Earlier compatibility allergy']) assert.ok(!html.includes(text), `Unselected or filtered profile and diary records stay out of the brief: ${text}`);
-  assert.equal(f.observed.saves.length, 0, 'Preparing a brief does not change saved health records.');
+  const review = f.modal().html;
+  assert.match(review, /Fictional cream · Uncertain &lt;itch&gt; · Possible reaction/);
+  assert.match(review, /A question for my pharmacist/);
+  assert.doesNotMatch(review, /Private unrelated|Fictional medicine|An observation/);
+  assert.equal(f.observed.reviewFocus, 2);
+  assert.equal(f.observed.saves.length, 0);
+  await click(f.context, "data-edit-care-summary");
+  assert.equal(f.observed.returnedForm, form);
+  assert.equal(form.querySelector('[name="questions"]').focused, true);
+  assert.equal(form.choices[1].querySelector("input").checked, true);
+  f.observed.printRoot = { remove: () => f.observed.printRemoved++ };
+  f.context.discardPreparationDrafts(true);
+  assert.equal(vm.runInContext("careSummaryDraft", f.context), null);
+  assert.equal(f.observed.printRemoved, 1);
+  assert.equal(f.observed.closes, 1);
+  assert.equal(f.observed.forbiddenCalls, 0);
 }
 
 async function verifyAppointmentRequestDraft() {
@@ -919,8 +818,8 @@ async function verifyMedicineHistoryDeletion() {
   f.context.renderMedicationHistory();
   assert.match(f.context.els.medicationHistory.innerHTML, /Saved-list change[^<]*History only/, 'The medicine archive distinguishes automatic saved-list changes.');
   f.context.openCareSummary();
-  assert.match(f.modal().html, /Past medicine changes and notes \(not current list\)/, 'Visit Prep distinguishes past medicine events from the current list.');
-  assert.match(f.modal().html, /History only/, 'Historical medicine choices remain labelled when a user elects to include them.');
+  assert.match(f.modal().html, /Medication observations/, 'Visit Prep distinguishes past medicine events from the current list.');
+  assert.doesNotMatch(f.modal().html, /Legacy saved-list event with unknown provenance/, 'Unconfirmed historical origin stays outside the medication summary.');
 
   f.observed.confirm = false;
   await click(f.context, 'data-delete-medication', saved.id);
@@ -935,7 +834,7 @@ async function verifyMedicineHistoryDeletion() {
   assert.match(f.observed.confirmations.at(-1), /Notes you added to History will remain/, 'The deletion confirmation explains the different data effects.');
   f.context.openCareSummary();
   assert.doesNotMatch(f.modal().html, /10 mg/, 'A deleted current medicine and its linked generated event cannot reappear in Visit Prep.');
-  assert.match(f.modal().html, /Legacy saved-list event with unknown provenance/, 'An unlinked historical event remains clearly selectable as history.');
+  assert.doesNotMatch(f.modal().html, /Legacy saved-list event with unknown provenance/, 'Unlinked historical events stay available in legacy records.');
   assert.match(f.modal().html, /Other medicine/, 'The unrelated current medicine remains available.');
 
   const legacyIndex = f.state.timeline.findIndex(item => item.id === legacy.id);
@@ -960,13 +859,11 @@ async function verifyMedicineHistoryDeletion() {
   verifyMeasurementOwnerScopedMigration();
   await verifyAppointments();
   await verifyLegacyNumericIDActions();
-  await verifyProfileBrief();
-  verifySymptomBrief();
-  verifyStructuredProfileAndDiaryQuestions();
+  await verifyMedicationSummary();
   await verifyAppointmentRequestDraft();
   verifyPreparationOwnerTransition();
   verifyPreparationCloseFocus();
   await verifyMedicineHistoryDeletion();
-  console.log('Record preparation passed: appointment and measurement flows; owner-scoped measurement IDs; per-entry visit selection, review/back focus, hidden-dialog cleanup and owner-switch isolation; medicine history provenance and deletion; unsent appointment request drafts; and browser serializer/API state roundtrip. Fictional data only; no browser, real storage or network.');
+  console.log('Record preparation passed: appointment and measurement flows; owner-scoped measurement IDs; per-entry medication summary selection, review/back focus, hidden-dialog cleanup and owner-switch isolation; medicine history provenance and deletion; unsent appointment request drafts; and browser serializer/API state roundtrip. Fictional data only; no browser, real storage or network.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
 

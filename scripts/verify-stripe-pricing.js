@@ -470,14 +470,18 @@ async function verifyStripeEntitlementLeaseStorage() {
     const pathname = new URL(url).pathname;
     const parts = pathname.split('/').filter(Boolean);
     if (parts[0] === 'hget') {
-      const value = hashes.get(`${parts[1]}:${parts[2]}`) ?? null;
+      const value = hashes.get(`${decodeURIComponent(parts[1])}:${decodeURIComponent(parts[2])}`) ?? null;
       return { ok: true, json: async () => ({ result: value }) };
     }
     if (parts[0] === 'hset') {
-      hashes.set(`${parts[1]}:${parts[2]}`, JSON.parse(options.body));
+      hashes.set(`${decodeURIComponent(parts[1])}:${decodeURIComponent(parts[2])}`, JSON.parse(options.body));
       return { ok: true, json: async () => ({ result: 1 }) };
     }
     const command = JSON.parse(options.body);
+    if (parts[0] === "pipeline") {
+      const rows = command.map(([, key, field]) => ({ result: hashes.get(`${key}:${field}`) ?? null }));
+      return Response.json(rows);
+    }
     let result = null;
     if (command[0] === 'SET') {
       const [, key, token] = command;
@@ -514,7 +518,7 @@ async function verifyStripeEntitlementLeaseStorage() {
       tier: 'pro', email: 'other@example.test'
     }, staleLease), false, 'A lease for one account cannot authorize writes to another account.');
     assert.equal(await core.saveEntitlementWithLease(account, { tier: 'pro', email: account.email }, staleLease), true);
-    const entitlementKey = `${encodeURIComponent(`doctorai:accounts:${core.accountKey(account)}`)}:entitlement`;
+    const entitlementKey = `doctorai:accounts:${core.accountKey(account)}:entitlement`;
     const previousValue = hashes.get(entitlementKey);
     assert.ok(previousValue, `A lease holder writes the sealed entitlement hash value (stored keys: ${[...hashes.keys()].join(', ')}; expected: ${entitlementKey}).`);
 

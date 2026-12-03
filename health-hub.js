@@ -46,14 +46,14 @@
   }
   const $ = (selector, scope = document) => scope.querySelector(selector);
   const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
-  const viewNames = ['health', 'medications', 'diary', 'visit-prep', 'profile', 'add', 'alerts'];
-  const viewLabels = { today: 'Today', health: 'My Health', medications: 'Medication', scan: 'Scan medication', diary: 'Diary & Appointments', 'visit-prep': 'Visit Prep', profile: 'Profile', add: 'Add Health Detail', alerts: 'Alerts' };
-  const hubPanels = { medications: ['medications'], health: ['details', 'documents', 'results', 'timeline', 'ask'], diary: ['symptoms', 'appointments'], 'visit-prep': [], profile: [], add: ['quick-add'], alerts: [] };
-  const legacyHubRoutes = { today: ['health', 'details'], medications: ['medications', 'medications'], scan: ['medications', 'medications'], visit: ['visit-prep', ''], ask: ['health', 'ask'], symptoms: ['diary', 'symptoms'], appointments: ['diary', 'appointments'], results: ['health', 'results'], timeline: ['health', 'timeline'], documents: ['health', 'documents'], medicines: ['medications', 'medications'], prescriptions: ['medications', 'medications'], memory: ['profile', ''], summary: ['visit-prep', ''], privacy: ['profile', ''] };
+  const viewNames = ['home', 'scan', 'health', 'medications', 'diary', 'visit-prep', 'profile', 'add', 'alerts'];
+  const viewLabels = { home: 'Home', today: 'Today', health: 'My Health', medications: 'My Medicines', scan: 'Scan', diary: 'Diary & Appointments', 'visit-prep': 'Medication summary', profile: 'Profile', add: 'Add Health Detail', alerts: 'Safety' };
+  const hubPanels = { home: [], scan: [], medications: ['medications'], health: ['details', 'documents', 'results', 'timeline', 'ask'], diary: ['symptoms', 'appointments'], 'visit-prep': [], profile: [], add: ['quick-add'], alerts: [] };
+  const legacyHubRoutes = { today: ['home', ''], medications: ['medications', 'medications'], visit: ['visit-prep', ''], ask: ['health', 'ask'], symptoms: ['diary', 'symptoms'], appointments: ['diary', 'appointments'], results: ['health', 'results'], timeline: ['health', 'timeline'], documents: ['health', 'documents'], medicines: ['medications', 'medications'], prescriptions: ['medications', 'medications'], memory: ['profile', ''], summary: ['visit-prep', ''], privacy: ['profile', ''] };
   function resolveHubRoute(name, requestedPanel = '') {
     if (name === 'health' && requestedPanel === 'medications') name = 'medications';
     const legacy = legacyHubRoutes[name];
-    const view = legacy ? legacy[0] : viewNames.includes(name) ? name : 'health';
+    const view = legacy ? legacy[0] : viewNames.includes(name) ? name : 'home';
     const preferred = requestedPanel || (legacy ? legacy[1] : '');
     return { view, panel: hubPanels[view].includes(preferred) ? preferred : (hubPanels[view][0] || '') };
   }
@@ -140,17 +140,12 @@
   const clone = value => JSON.parse(JSON.stringify(value));
   const emptyProfile = { name: '', bloodType: '', allergies: '', conditions: '', notes: '' };
   const profileShortcutDefinitions = [
-    { id: 'ask', label: 'Ask DoctorAI', description: 'Prepare a care conversation', iconName: 'ask', tone: 'cyan', view: 'ask' },
-    { id: 'symptoms', label: 'Symptom log', description: 'Notice patterns over time', iconName: 'symptoms', tone: 'blue', view: 'symptoms' },
-    { id: 'medications', label: 'Medication', description: 'Keep your routine together', iconName: 'medications', tone: 'cyan', view: 'medications' },
-    { id: 'appointments', label: 'Appointments', description: 'Prepare for your next visit', iconName: 'appointments', tone: 'violet', view: 'appointments' },
-    { id: 'results', label: 'Measurements', description: 'See your personal trends', iconName: 'results', tone: 'coral', view: 'results' },
-    { id: 'documents', label: 'Documents', description: 'Keep chosen files close', iconName: 'documents', tone: 'mint', view: 'documents' },
-    { id: 'health', label: 'Health details', description: 'Review what you have saved', iconName: 'health', tone: 'blue', view: 'health' },
+    { id: 'ask', label: 'Ask DoctorAI', description: 'Understand medicine information', iconName: 'ask', tone: 'cyan', view: 'ask' },
+    { id: 'medications', label: 'My Medicines', description: 'Keep your routine together', iconName: 'medications', tone: 'cyan', view: 'medications' },
     { id: 'privacy', label: 'Privacy controls', description: 'Storage, access and deletion', iconName: 'privacy', tone: 'purple', action: 'privacy' }
   ];
   const profileShortcutDefinition = id => profileShortcutDefinitions.find(item => item.id === id);
-  const defaultProfileShortcutIds = ['ask', 'symptoms', 'medications', 'appointments', 'results', 'documents'];
+  const defaultProfileShortcutIds = ['ask', 'medications', 'privacy'];
   const normaliseProfileShortcuts = value => {
     const source = Array.isArray(value) ? value : defaultProfileShortcutIds;
     const clean = [];
@@ -386,11 +381,9 @@
   };
   const storageConsent = $('#storage-consent');
 
-  let currentView = 'health';
+  let currentView = 'home';
   let currentHubPanel = 'details';
   let renderedHubLocation = '';
-  let pendingScanRouteIntent = null;
-  let scanRouteIntentRevision = 0;
   let timelineFilter = 'all';
   let symptomMode = 'entries';
   let documentFilter = 'all';
@@ -630,7 +623,6 @@
     const labels = { checking: 'Checking private account sync', saving: 'Syncing saved details', ready: 'Private account sync active', unavailable: 'Account sync unavailable', unconfirmed: 'Account sync not confirmed' };
     account.textContent = accountSessionVerification === 'pending' ? 'Checking sign-in' : accountSessionVerification === 'failed' ? 'Sign-in not confirmed' : authUser ? (labels[syncState] || 'Account sync not confirmed') : 'Not signed in';
     note.textContent = accountSessionVerification === 'pending' ? 'Confirming sign-in. Health notices are hidden until account access is confirmed.' : accountSessionVerification === 'failed' ? 'Account access could not be confirmed. Saved health records stay hidden until sign-in is confirmed.' : !authUser ? 'Guest records use a separate browser space. Sign in to use private account sync.' : syncState === 'ready' ? 'Saved hub data syncs privately for this account, separately from device storage.' : syncState === 'unavailable' ? 'Account storage is unavailable. Entries follow your device storage choice.' : 'Account sync has not yet been confirmed. Check this status before relying on a saved copy.';
-    if (typeof resumePendingScanRouteIntent === 'function') resumePendingScanRouteIntent();
   }
   function accountSyncScope() { return authUser ? accountSessionRevision + ':' + String(authUser.sub || '') + ':' + String(authUser.email || '').toLowerCase() : ''; }
   function currentSessionOwnerVerified() {
@@ -657,7 +649,7 @@
         medicationScanController?.abort();
         closeMedicationScanner();
         discardPreparationDrafts(true, true);
-        $$('[data-diary-question-form]', viewStack).forEach(form => form.reset());
+        $$('[data-diary-question-form], [data-medication-diary-form]', viewStack).forEach(form => form.reset());
         sessionSurfaceLocked = true;
       }
       if (title) title.textContent = checking ? 'Checking sign-in' : 'Sign-in not confirmed';
@@ -760,7 +752,7 @@
     if (els.date) els.date.textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   }
 
-  const healthIconNames = { today: 'today', ask: 'chat', health: 'health', profile: 'person', symptoms: 'pulse', medications: 'capsule', appointments: 'calendar', results: 'chart', timeline: 'timeline', documents: 'document', research: 'research', privacy: 'shield', blood: 'drop', allergies: 'allergy', providers: 'provider', refill: 'refill', memory: 'memory', person: 'person' };
+  const healthIconNames = { home: 'health', scan: 'hubMedicationScan', alerts: 'shield', today: 'today', ask: 'chat', health: 'health', profile: 'person', symptoms: 'pulse', medications: 'capsule', appointments: 'calendar', results: 'chart', timeline: 'timeline', documents: 'document', research: 'research', privacy: 'shield', blood: 'drop', allergies: 'allergy', providers: 'provider', refill: 'refill', memory: 'memory', person: 'person' };
   const iconMarkup = (name, size = 20) => window.DoctorAIIcons.markup(healthIconNames[name] || name, size);
   const profileShortcutIconMarkup = name => iconMarkup(name);
   const timelineIconMarkup = entry => iconMarkup(isDocumentEntry(entry) ? 'documents' : ({ symptom: 'symptoms', medication: 'medications', appointment: 'appointments', result: 'results' }[entry?.type] || 'timeline'));
@@ -826,10 +818,8 @@
   }
   function showView(name, updateHash = true, moveFocus = false, requestedPanel = '') {
     const route = resolveHubRoute(name, requestedPanel);
-    if (name === 'scan') pendingScanRouteIntent = ++scanRouteIntentRevision;
-    else { scanRouteIntentRevision++; pendingScanRouteIntent = null; }
     const next = route.view; currentView = next; currentHubPanel = route.panel;
-    if (next === 'medications') renderMedicationSchedule();
+    if (next === 'medications') { renderMedicationSchedule(); renderMedicationDiary(); }
     if (route.panel === 'medications' || (next === 'health' && route.panel === 'details') || next === 'alerts') refreshMedicationCheckContext().catch(() => {});
     try { sessionStorage.setItem('doctorai-last-hub-view', next); } catch {}
     document.body.dataset.hubTheme = next; document.body.dataset.activeFeature = route.panel || next; document.body.dataset.hubPanel = route.panel;
@@ -838,18 +828,19 @@
       view.querySelectorAll('[data-hub-panel]').forEach(panel => { const selected = panel.dataset.hubPanel === route.panel; panel.hidden = !selected; panel.classList.toggle('active', selected); });
     });
     document.querySelectorAll('.primary-nav [data-view], .hub-utility-nav [data-view], .category-tab[data-view], .mobile-bottom-nav [data-view], .mobile-notifications-button[data-view]').forEach(item => {
-      const navView = next === 'visit-prep' || next === 'diary' ? 'visit-prep' : next === 'add' ? 'health' : next; const active = item.dataset.view === navView; item.classList.toggle('active', active); if (active) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
+      const navView = next === 'visit-prep' ? 'medications' : ['health', 'diary', 'add'].includes(next) ? 'home' : next; const active = item.dataset.view === navView; item.classList.toggle('active', active); if (active) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
     });
     document.querySelectorAll('[data-hub-panel-target]').forEach(item => {
       const active = item.closest('[data-view-panel]')?.dataset.viewPanel === next && item.dataset.hubPanelTarget === route.panel; item.classList.toggle('active', active); if (active) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
     });
     document.querySelectorAll('.hub-panel-nav [data-view="visit-prep"]').forEach(item => { const active = next === 'visit-prep'; item.classList.toggle('active', active); if (active) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current'); });
-    const featureLabels = { medications: 'Medication', documents: 'Documents', symptoms: 'Symptom diary', appointments: 'Appointments', results: 'Measurements & results', timeline: 'Health history', ask: 'Ask DoctorAI' };
+    const featureLabels = { medications: 'My Medicines', documents: 'Documents', symptoms: 'Symptom diary', appointments: 'Appointments', results: 'Measurements & results', timeline: 'Health history', ask: 'Ask DoctorAI' };
     const section = document.querySelector('[data-view-panel="' + next + '"]');
     const label = featureLabels[route.panel] || viewLabels[next];
     const heading = section?.querySelector(':scope > .page-heading h1');
-    if (heading && next !== 'today') heading.textContent = label;
-    const descriptions = { medications: 'Your current medicines, prescriptions and schedules.', documents: 'Keep prescriptions, letters, reports and health photos together.', results: 'Record measurements and results for your care conversations.', timeline: 'Review the health details and changes you have recorded.', ask: 'Prepare questions for a conversation with your care team.', symptoms: 'Record what you noticed, when it happened and how it changed.', appointments: 'Keep appointment details, questions and follow-up notes together.', details: 'Conditions, allergies, documents, measurements and health history.' };
+
+    if (heading && next !== 'home') heading.textContent = label;
+    const descriptions = { medications: 'Your current medicines, prescriptions and schedules.', documents: 'Keep prescriptions, letters, reports and health photos together.', results: 'Record measurements and results for your care conversations.', timeline: 'Review the health details and changes you have recorded.', ask: 'Understand medicine information and prepare questions for your pharmacist or prescriber.', symptoms: 'Record what you noticed, when it happened and how it changed.', appointments: 'Keep appointment details, questions and follow-up notes together.', details: 'Conditions, allergies, documents, measurements and health history.' };
     document.querySelectorAll('[data-hub-section-select]').forEach(select => { select.value = next === 'health' ? route.panel : 'details'; });
     const subtitle = section?.querySelector(':scope > .page-heading .page-subtitle');
     if (subtitle && descriptions[route.panel]) subtitle.textContent = descriptions[route.panel];
@@ -858,7 +849,7 @@
     const breadcrumb = document.getElementById('hub-breadcrumb');
     const parentLink = document.getElementById('hub-parent-link');
     const parentView = next === 'add' ? 'health' : next === 'diary' ? 'visit-prep' : '';
-    const redundantHomeCrumb = (next === 'health' && route.panel === 'details') || next === 'add';
+    const redundantHomeCrumb = next === 'home';
     if (breadcrumb) {
       breadcrumb.hidden = false;
       const homeLink = breadcrumb.querySelector('[data-hub-home]');
@@ -870,38 +861,16 @@
     if (parentDivider) parentDivider.hidden = !parentView;
     const currentLocation = document.getElementById('hub-current-location');
     if (currentLocation) currentLocation.textContent = label;
-    document.title = (route.panel === 'ask' ? 'Ask DoctorAI' : label) + ' · DoctorAI Personal Health Hub';
+    document.title = (route.panel === 'ask' ? 'Ask DoctorAI' : label) + ' · DoctorAI World';
     const hashName = featureLabels[route.panel] ? route.panel : next;
     const routeState = { view: next, panel: route.panel }, canonicalHash = '#' + hashName;
     if (updateHash && (location.hash !== canonicalHash || history.state?.panel !== route.panel)) history.pushState(routeState, '', canonicalHash);
     else if (!updateHash || location.hash !== canonicalHash) history.replaceState(routeState, '', canonicalHash);
     renderedHubLocation = location.href;
     window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
-    if (moveFocus && name !== 'scan') { const heading = document.querySelector('[data-view-panel="' + next + '"] > .page-heading h1'); if (heading) { heading.setAttribute('tabindex', '-1'); requestAnimationFrame(() => heading.focus({ preventScroll: true })); } }
-    if (name === 'scan') resumePendingScanRouteIntent();
+    if (moveFocus) { const heading = document.querySelector('[data-view-panel="' + next + '"] > .page-heading h1'); if (heading) { heading.setAttribute('tabindex', '-1'); requestAnimationFrame(() => heading.focus({ preventScroll: true })); } }
     window.dispatchEvent(new CustomEvent('doctorai:view-shown', { detail: next }));
     window.dispatchEvent(new CustomEvent('doctorai:panel-shown', { detail: { view: next, panel: route.panel } }));
-  }
-  function resumePendingScanRouteIntent() {
-    const intent = pendingScanRouteIntent;
-    if (intent === null) return;
-    if (currentView !== 'medications' || currentHubPanel !== 'medications') {
-      if (pendingScanRouteIntent === intent) pendingScanRouteIntent = null;
-      return;
-    }
-    if (!currentSessionOwnerVerified()) return;
-    requestAnimationFrame(() => {
-      if (pendingScanRouteIntent !== intent) return;
-      if (currentView !== 'medications' || currentHubPanel !== 'medications') {
-        pendingScanRouteIntent = null;
-        return;
-      }
-      if (!currentSessionOwnerVerified()) return;
-      pendingScanRouteIntent = null;
-      const scanOptions = document.querySelector('#view-medications .medication-scan-options');
-      if (scanOptions) scanOptions.open = true;
-      document.querySelector('#view-medications [data-open-medication-scanner]')?.focus();
-    });
   }
   function renderTodayMedications() {
     if (!els.medicationToday) return;
@@ -1592,7 +1561,7 @@ For symptoms, offer only low-risk self-care and useful monitoring. Do not diagno
 
   function medicineHistoryLabel(entry) {
     if (entry.source === 'medication-list-change' && entry.medicationId) return 'Saved-list change · History only';
-    if (entry.source === 'user') return 'Your note · History only';
+    if (entry.source === 'user' || entry.source === 'medication-observation') return 'Your note · History only';
     return 'Older entry · History only; origin unconfirmed';
   }
 
@@ -2058,6 +2027,7 @@ For symptoms, offer only low-risk self-care and useful monitoring. Do not diagno
     renderDocuments();
     renderRefillCard();
     renderMedicationHistory();
+    renderMedicationDiary();
     renderAppointments();
     renderMeasurement(trendRange);
     renderProControls();
@@ -2565,26 +2535,6 @@ For symptoms, offer only low-risk self-care and useful monitoring. Do not diagno
     return Number.isNaN(parsed.getTime()) || parsed.getFullYear() !== Number(date.slice(0, 4)) || parsed.getMonth() + 1 !== Number(date.slice(5, 7)) || parsed.getDate() !== Number(date.slice(8, 10)) ? '' : date;
   };
   const briefLocalDate = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-  function updateBriefPeriod(form) {
-    const since = briefDate(form.elements.since.value);
-    const today = briefLocalDate(new Date());
-    let available = 0;
-    form.querySelectorAll('.care-summary-choice').forEach(choice => {
-      const date = briefDate(choice.dataset.briefDate);
-      const visible = !choice.hasAttribute('data-brief-date') || ((!since || (date && date >= since)) && (!date || date <= today));
-      choice.hidden = !visible;
-      if (!visible) choice.querySelector('input').checked = false;
-      else available++;
-    });
-    form.querySelectorAll('fieldset').forEach(group => {
-      const hasRecords = !!group.querySelector('.care-summary-choice:not([hidden])');
-      group.querySelector('[data-brief-empty]').hidden = hasRecords;
-      group.hidden = !hasRecords;
-    });
-    form.querySelector('[data-brief-empty-all]').hidden = available > 0;
-    const selected = form.querySelectorAll('.care-summary-choice:not([hidden]) input:checked').length;
-    form.querySelector('[data-brief-count]').textContent = `${selected} of ${available} saved records selected for your brief. Saved medicine details are shown separately from dated notes; check which medicines you still take.`;
-  }
   function openPersonalOverview() {
     if (!currentHealthOwnerReady()) return;
     const oneLine = (value, limit = 420) => {
@@ -2779,106 +2729,71 @@ For symptoms, offer only low-risk self-care and useful monitoring. Do not diagno
     void sendChat(prompt);
   }
 
+  function medicationObservations() {
+    return state.timeline.filter(item => item.type === 'medication' && ['medication-observation', 'user'].includes(item.source));
+  }
+
+  function renderMedicationDiary() {
+    const form = $('[data-medication-diary-form]');
+    if (!form) return;
+    const ready = currentSessionOwnerVerified();
+    const records = ready ? currentMedicationRecords() : [];
+    const selected = form.elements.medicine.value;
+    form.elements.medicine.replaceChildren(new Option("Choose a current medicine", ""), ...records.map(item => new Option(item.name, item.id)));
+    if (records.some(item => String(item.id) === selected)) form.elements.medicine.value = selected;
+    form.querySelector('button[type=submit]').disabled = !records.length;
+    $('#medication-diary-entries').innerHTML = (ready ? medicationObservations() : []).map(item => `<li><b>${escapeHTML(item.title)}</b> · ${escapeHTML(item.date)}<p>${escapeHTML(item.description)}</p></li>`).join('');
+  }
+
+  function saveMedicationObservation(form) {
+    if (!currentSessionOwnerVerified()) return;
+    const record = currentMedicationRecords().find(item => String(item.id) === form.elements.medicine.value);
+    const note = form.elements.note.value.trim().slice(0, 500);
+    const status = $('[data-medication-diary-status]', form);
+    if (!record || !note) { status.textContent = "Choose a current medicine and enter an observation."; return; }
+    const id = typeof window.crypto?.randomUUID === "function" ? window.crypto.randomUUID() : `timeline-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    state.timeline.unshift({ id, type: "medication", source: "medication-observation", medicationId: record.id, date: briefLocalDate(new Date()), title: record.name, description: note });
+    saveState();
+    form.reset();
+    renderMedicationDiary();
+    renderMedicationHistory();
+    renderTimeline();
+    status.textContent = "Observation added. Check your storage status before relying on it between visits.";
+  }
+
   function openCareSummary() {
     discardPreparationDrafts();
-    const latest = items => items.slice().sort((a,b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0,100);
-    const symptoms = latest(state.timeline.filter(item => item.type === 'symptom'));
-    const diaryQuestions = latest(state.timeline.filter(item => item.type === 'question' && item.source === 'user-question'));
-    const measurements = latest(state.measurements);
-    const notes = latest(state.timeline.filter(item => item.type === 'medication'));
-    const legacyProfileDetail = (value, qualifier) => {
-      const detail = String(value || '').replace(/\s+/g, ' ').trim();
-      return detail ? `${detail} (older entry; ${qualifier} unreviewed)` : '';
-    };
-    const conditionDetails = Array.isArray(state.profile.conditionEntries)
-      ? state.profile.conditionEntries.map(item => {
-        const label = String(item?.label || '').trim();
-        if (!label) return '';
-        const status = item.source === 'legacy' ? 'older entry; status unreviewed' : ({ current: 'current', historical: 'historical', unsure: 'unsure' }[item.status] || 'status unsure');
-        return `Conditions & history: ${label} (${status})`;
-      }).filter(Boolean)
-      : [legacyProfileDetail(state.profile.conditions, 'status')].filter(Boolean).map(value => `Conditions & history: ${value}`);
-    const allergyDetails = Array.isArray(state.profile.allergyEntries)
-      ? state.profile.allergyEntries.map(item => {
-        const substance = String(item?.substance || '').trim();
-        if (!substance) return '';
-        const reaction = String(item.reaction || '').trim();
-        const certainty = item.source === 'legacy' || item.certainty === 'legacy' ? 'older entry; certainty unreviewed' : ({ confirmed: 'recorded as confirmed by you', suspected: 'possible reaction', unsure: 'unsure' }[item.certainty] || 'certainty unsure');
-        return `Allergies & reactions: ${substance}${reaction ? `; reaction: ${reaction}` : ''} (${certainty})`;
-      }).filter(Boolean)
-      : [legacyProfileDetail(state.profile.allergies, 'certainty')].filter(Boolean).map(value => `Allergies & reactions: ${value}`);
-    const symptomBriefText = item => {
-      const severity = symptomSeverity(item.severity);
-      const notes = String(item.notes || '').trim();
-      const description = item.source === 'symptom-diary' ? '' : String(item.description || '').trim();
-      const details = [
-        ['Date', item.date], ['Time', item.time], ['Intensity', severity === null ? '' : `${severity}/10`],
-        ['Duration', item.duration], ['Where', item.location], ['Pattern', item.frequency],
-        ['Feels like', item.quality], ['Alongside', item.associatedSymptoms],
-        ['Impact', item.impact && symptomImpactLabels[item.impact]], ['Tried', item.interventions],
-        ['Context', item.context], ['Possible triggers', item.triggers], ['Notes', notes],
-        ['Saved description', description !== notes ? description : '']
-      ].filter(([, value]) => String(value ?? '').trim());
-      return [symptomName(item), ...details.map(([label, value]) => `${label}: ${String(value).trim()}`)].join(' · ');
-    };
+    if (!currentSessionOwnerVerified()) return;
     const groups = [
-      { title: 'What I noticed', dates: symptoms.map(item => briefDate(item.date)), items: symptoms.map(symptomBriefText) },
-      { title: 'Questions saved in my diary', dates: diaryQuestions.map(item => briefDate(item.date)), items: diaryQuestions.map(item => [item.date, String(item.description || '').trim()].filter(Boolean).join(' · ')) },
-      { title: 'Saved medicine details (not date filtered)', items: state.medications.map(item => [item.name, item.dose, item.frequency, item.instructions, item.startDate ? `Saved start date: ${item.startDate}` : '', item.endDate ? `Saved end date: ${item.endDate}` : ''].filter(Boolean).join(' · ')) },
-      { title: 'Saved health profile (not date filtered)', items: [...conditionDetails, ...allergyDetails, ...[['Blood type', state.profile.bloodType], ['Profile notes', state.profile.notes]].filter(([, value]) => String(value || '').trim()).map(([label, value]) => `${label}: ${String(value).trim()}`)] },
-      { title: 'Measurements recorded', dates: measurements.map(item => briefDate(item.date)), items: measurements.map(item => [item.type || item.label, item.value, item.unit, item.systolic ? `${item.systolic}/${item.diastolic}` : '', item.date, item.note].filter(value => value !== '' && value !== undefined && value !== null).join(' · ')) },
-      { title: 'Past medicine changes and notes (not current list)', dates: notes.map(item => briefDate(item.date)), items: notes.map(item => [medicineHistoryLabel(item), item.date, item.title, item.description].filter(Boolean).join(' · ')) }
-    ];
-    careSummaryDraft = { groups, appointments: state.appointments.slice(), html: '' };
-    const today = briefLocalDate(new Date());
-    const monthAgo = new Date(); monthAgo.setDate(monthAgo.getDate() - 30);
-    const lastVisit = state.appointments.map(item => briefDate(item.date)).filter(date => date && date < today).sort().at(-1);
-    const since = lastVisit || briefLocalDate(monthAgo);
-    setModal('Prepare for my appointment', 'Build your visit brief', `<form class="care-summary-form" data-care-summary-form>
-      <p>Choose the health details you want to discuss, add your own questions, then review your brief before copying or printing it. Nothing is selected automatically, and it stays on this device until you choose to share.</p>
-      <label>Show notes from<input type="date" name="since" value="${since}" max="${today}"></label>
-      <p>${lastVisit ? 'Starts at your latest past appointment date. Change it if that visit did not take place.' : 'Starts with the last 30 days. Choose the date of your last visit, or clear it to see all available notes.'}</p>
-      <p data-brief-count role="status"></p>
-      <label>What matters most at this visit?<textarea name="focus" rows="2" maxlength="500" placeholder="The one thing I most want to discuss…"></textarea></label>
-      <label>Questions or topics to discuss<textarea name="questions" rows="3" maxlength="2000" placeholder="Put your most important question first. Add one question per line."></textarea></label>
-      <label>Appointment (optional)<select name="appointment"><option value="">No appointment selected</option>${careSummaryDraft.appointments.map((item,i) => `<option value="${i}">${escapeHTML([item.title,item.date].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>
-      ${groups.map((group,g) => `<fieldset><legend>${escapeHTML(group.title)}</legend>${group.items.map((text,i) => `<label class="care-summary-choice"${group.dates ? ` data-brief-date="${group.dates[i]}"` : ''}><input type="checkbox" name="entry" value="${g}:${i}"><span>${escapeHTML(text || 'Saved entry — check details before sharing')}</span></label>`).join('')}<p data-brief-empty>No saved records in this date range. You can still add your main concern and questions.</p></fieldset>`).join('')}
-      <p data-brief-empty-all>No saved records in this period yet. Start with what matters most and the questions you want to ask.</p>
-      <p>Nothing is selected automatically. Up to 100 recent records per dated section are available. Clear the date to include records with missing or older date formats. Medicine details are your saved notes, not verified prescription instructions.</p>
-      <p>Check dates, names and doses before sharing. DoctorAI does not diagnose, prescribe or recommend treatment changes.</p>
-      <div class="modal-actions"><button type="button" class="secondary-button" data-close-modal>Cancel</button><button type="submit" class="primary-button">Review my visit brief <span aria-hidden="true">${iconMarkup('arrow')}</span></button></div></form>`);
-    const form = $('[data-care-summary-form]');
-    form.elements.since.addEventListener('change', () => updateBriefPeriod(form));
-    form.addEventListener('change', event => { if (event.target.matches('input[name="entry"]')) updateBriefPeriod(form); });
-    updateBriefPeriod(form);
+      { title: "Current medicines", items: currentMedicationRecords().map(item =>
+        [item.name, item.dose, item.frequency, item.instructions].filter(Boolean).join(" · ")) },
+      { title: "Saved allergies and reactions", items: Array.isArray(state.profile.allergyEntries)
+        ? state.profile.allergyEntries.map(item => [item.substance, item.reaction, ({ confirmed: "Recorded as confirmed by you", suspected: "Possible reaction", unsure: "Uncertain", legacy: "Unreviewed older entry" })[item.source === "legacy" ? "legacy" : item.certainty] || "Certainty unrecorded"].filter(Boolean).join(" · "))
+        : [state.profile.allergies].filter(Boolean).map(value => value + " (unreviewed older entry)") },
+      { title: "Medication observations", items: medicationObservations().map(item =>
+        [item.date, item.title, item.description].filter(Boolean).join(" · ")) },
+    ].filter(group => group.items.length);
+    careSummaryDraft = { groups, html: "" };
+    setModal("Build medication summary", "For your doctor or pharmacist", `<form class="care-summary-form" data-care-summary-form>
+      <p>Select the details you want to share. Check names, strengths and directions against your labels.</p>
+      ${groups.map((group, g) => `<fieldset><legend>${escapeHTML(group.title)}</legend>${group.items.map((item, i) => `<label class="care-summary-choice"><input type="checkbox" name="entry" value="${g}:${i}"><span>${escapeHTML(item)}</span></label>`).join("")}</fieldset>`).join("")}
+      ${groups.length ? "" : "<p>You have no saved details to select. You can still add a question below.</p>"}
+      <label>Questions for your doctor or pharmacist<textarea name="questions" rows="3" maxlength="2000"></textarea></label>
+      <div class="modal-actions"><button type="button" class="secondary-button" data-close-modal>Cancel</button><button type="submit" class="primary-button">Review summary</button></div></form>`);
     focusPreparationTitle();
   }
 
   function reviewCareSummary(form) {
-    if (!careSummaryDraft) return;
+    if (!careSummaryDraft || !currentSessionOwnerVerified()) return;
     const data = new FormData(form);
-    updateBriefPeriod(form);
-    const chosen = new Set([...form.querySelectorAll('.care-summary-choice:not([hidden]) input:checked')].map(input => input.value));
-    const selectedAppointment = data.get('appointment');
-    const appointment = selectedAppointment === '' ? null : careSummaryDraft.appointments[Number(selectedAppointment)];
-    const sections = [];
-    const addSection = (title, items, priority = false) => {
-      if (items.length) sections.push({ title, items, priority });
-    };
-    const focusItems = String(data.get('focus') || '').slice(0,500).split(/\r?\n/).map(value => value.trim()).filter(Boolean);
-    addSection('What matters most', focusItems, true);
-    const questionItems = String(data.get('questions') || '').slice(0,2000).split(/\r?\n/).map(value => value.trim()).filter(Boolean);
-    addSection('Questions to ask', questionItems, true);
-    careSummaryDraft.groups.forEach((group, g) => {
-      const items = group.items.filter((value, i) => chosen.has(`${g}:${i}`));
-      addSection(group.title, items);
-    });
-    const since = briefDate(data.get('since'));
-    const appointmentDetails = appointment ? [appointment.title,appointment.provider,appointment.date,appointment.time,appointment.location,appointment.note || appointment.notes].filter(Boolean).join(' · ') : '';
-    if (!sections.length && !appointmentDetails) { showToast('Select a health detail or add a question to build your visit brief first.'); return; }
+    const chosen = new Set(data.getAll("entry"));
+    const sections = careSummaryDraft.groups.map((group, g) => ({ title: group.title, items: group.items.filter((_, i) => chosen.has(`${g}:${i}`)) }));
+    const questions = String(data.get("questions") || "").slice(0, 2000).split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+    if (questions.length) sections.push({ title: "Questions to ask", items: questions });
+    if (!sections.some(section => section.items.length)) { showToast("Select a saved detail or add a question."); return; }
     careSummaryDraft.form = form;
-    careSummaryDraft.html = `<h1>Things to discuss at my appointment</h1><p>Prepared ${escapeHTML(new Date().toLocaleDateString('en-GB'))} · Personal record</p><p>${since ? `Notes from ${escapeHTML(since)} through ${briefLocalDate(new Date())}, inclusive.` : 'All available dated notes through today.'} Saved medicine details are not date filtered; check which medicines you still take.</p>${appointmentDetails ? `<section><h2>Appointment</h2><p>${escapeHTML(appointmentDetails)}</p></section>` : ''}${sections.map(section => `<section class="care-brief-section${section.priority ? ' care-brief-priority' : ''}"><h2>${escapeHTML(section.title)}</h2><ul>${section.items.map(value => `<li>${escapeHTML(value)}</li>`).join('')}</ul></section>`).join('')}<hr><p>Selected, self-reported information only; this may not be a complete medical record. These are recorded observations, not a verified history of changes. Check all details with your clinician. DoctorAI does not diagnose, prescribe or recommend treatment changes.</p>`;
-    setModal('Review my visit brief', 'Review before sharing', `<div class="care-summary-review"><p><b>Check that this includes only what you intend to share.</b> If you need to change a saved detail, close this brief and edit the original entry.</p><article id="care-summary-reviewed">${careSummaryDraft.html}</article><div class="care-print-actions"><button type="button" class="primary-button" data-print-care-summary>Print / save as PDF</button><button type="button" class="secondary-button" data-copy-care-summary>Copy visit brief</button><button type="button" class="secondary-button" data-edit-care-summary>Back to edit</button><button type="button" class="secondary-button" data-close-modal>Close</button></div><p><small>PDF saving uses your browser’s print dialog. Copying places this selected information on your device’s clipboard.</small></p></div>`);
+    careSummaryDraft.html = `<h1>Medication summary</h1><p>Prepared ${escapeHTML(new Date().toLocaleDateString("en-NZ"))} · Personal record</p>${sections.filter(section => section.items.length).map(section => `<section class="care-brief-section"><h2>${escapeHTML(section.title)}</h2><ul>${section.items.map(value => `<li>${escapeHTML(value)}</li>`).join("")}</ul></section>`).join("")}<p>This summary contains selected, self-reported details and may be incomplete. Verify the medicine list and directions with your pharmacist or prescriber.</p>`;
+    setModal("Review medication summary", "Review before sharing", `<div class="care-summary-review"><p>Check that the summary contains only what you intend to share.</p><article id="care-summary-reviewed">${careSummaryDraft.html}</article><div class="care-print-actions"><button type="button" class="primary-button" data-print-care-summary>Print / save as PDF</button><button type="button" class="secondary-button" data-copy-care-summary>Copy summary</button><button type="button" class="secondary-button" data-edit-care-summary>Back to edit</button><button type="button" class="secondary-button" data-close-modal>Close</button></div></div>`);
     focusPreparationTitle();
   }
 
@@ -4924,9 +4839,9 @@ For symptoms, offer only low-risk self-care and useful monitoring. Do not diagno
     }
     if (event.target.closest('[data-edit-care-summary]') && careSummaryDraft?.form) {
       event.preventDefault();
-      setModal('Prepare for my appointment', 'Build your visit brief', '');
+      setModal('Build medication summary', 'For your doctor or pharmacist', '');
       els.modalBody.append(careSummaryDraft.form);
-      careSummaryDraft.form.querySelector?.('[name="focus"]')?.focus();
+      careSummaryDraft.form.querySelector?.('[name="questions"]')?.focus();
       return;
     }
     if (event.target.closest('[data-print-care-summary]')) { event.preventDefault(); printCareSummary(); return; }
@@ -4935,7 +4850,7 @@ For symptoms, offer only low-risk self-care and useful monitoring. Do not diagno
       const text = $('#care-summary-reviewed')?.innerText;
       if (!text) return;
       if (!navigator.clipboard?.writeText) { showToast('Copy is unavailable here. Use Print / save as PDF instead.'); return; }
-      navigator.clipboard.writeText(text).then(() => showToast('Visit brief copied. Paste it only where you intend to share it.')).catch(() => showToast('Copy was blocked. Use Print / save as PDF instead.'));
+      navigator.clipboard.writeText(text).then(() => showToast('Medication summary copied. Paste it only where you intend to share it.')).catch(() => showToast('Copy was blocked. Use Print / save as PDF instead.'));
       return;
     }
     if (event.target.closest('[data-open-profile]')) { event.preventDefault(); openProfile(); return; }
@@ -5405,6 +5320,8 @@ For symptoms, offer only low-risk self-care and useful monitoring. Do not diagno
       showToast('Your personal focus is ready for today.');
       return;
     }
+    const medicationDiary = event.target.closest('[data-medication-diary-form]');
+    if (medicationDiary) { event.preventDefault(); saveMedicationObservation(medicationDiary); return; }
     const form = event.target.closest('[data-diary-question-form]');
     if (!form) return;
     event.preventDefault();
@@ -5518,8 +5435,7 @@ For symptoms, offer only low-risk self-care and useful monitoring. Do not diagno
     const hash = location.hash.slice(1);
     if (hash === 'terms') { location.assign('/terms'); return; }
     if (hash === 'privacy') { showView('profile', false); openPrivacy(); return; }
-    if (hash === 'summary') { preparationReturnFocus = true; showView('visit-prep', false); openCareSummary(); return; }
-    showView(hash || 'health', false, true, history.state?.view === hash ? history.state.panel : '');
+    showView(hash || 'home', false, true, history.state?.view === hash ? history.state.panel : '');
   }
   window.addEventListener('hashchange', restoreHubLocation);
   window.addEventListener('popstate', restoreHubLocation);
@@ -5554,8 +5470,7 @@ For symptoms, offer only low-risk self-care and useful monitoring. Do not diagno
   try { if (storageConsent && !localStorage.getItem(storageConsentKey)) storageConsent.hidden = false; } catch { if (storageConsent) storageConsent.hidden = false; }
   if (termsQuery || initialView === 'terms') location.replace('/terms');
   else if (initialView === 'privacy') { showView('profile', false); openPrivacy(); }
-  else if (initialView === 'summary') { preparationReturnFocus = true; showView('visit-prep', false); openCareSummary(); }
-  else showView(initialView || 'health', false, false, history.state?.view === initialView ? history.state.panel : '');
+  else showView(initialView || 'home', false, false, history.state?.view === initialView ? history.state.panel : '');
   document.addEventListener('change', event => {
     if (event.target.matches('[data-schedule-medicine], [data-schedule-date]')) {
       const control = event.target;

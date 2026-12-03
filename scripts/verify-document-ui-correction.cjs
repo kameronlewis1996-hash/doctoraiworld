@@ -35,7 +35,7 @@ console.log('Coverage presentation passed: unassessed information retained separ
 assert.match(js,/Information needing confirmation/);
 assert.match(css,/\.safety-result-alert\.is-unknown/);
 // Progressive disclosure uses real native details; saved times are never inferred.
-const view=html.slice(html.indexOf('id="view-medications"'),html.indexOf('class="view reference-visit"'));
+const view=html.slice(html.indexOf('id="view-medications"'),html.indexOf('id="view-scan"'));
 assert.ok(view.indexOf('id="medication-library"')<view.indexOf('id="medication-schedule"'),'list precedes timeline');
 for(const cls of ['medication-scan-options','medication-secondary-details','medication-learning-panel'])assert.match(view,new RegExp('<details class="'+cls+'"'));
 assert.equal((view.match(/class="primary-button"/g)||[]).length,1,'one primary Add medication action');

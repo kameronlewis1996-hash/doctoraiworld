@@ -13,11 +13,11 @@ const categoryCss = read('hub-category-themes.css');
 const auroraCss = read('aurora-theme.css');
 const homeCss = read('welcome.css');
 const worker = read('service-worker.js');
-const main = ['health', 'medications', 'visit-prep', 'profile'];
-const secondary = ['diary', 'add', 'alerts'];
+const main = ['home', 'scan', 'medications', 'alerts', 'profile'];
+const secondary = ['health', 'diary', 'add', 'visit-prep'];
 const views = [...main, ...secondary];
 const matches = expression => [...html.matchAll(expression)].map(match => match[1]);
-assert.deepEqual(matches(/data-view-panel="([^"]+)"/g).sort(), [...views].sort(), 'Four main destinations and three supporting views are required.');
+assert.deepEqual(matches(/data-view-panel="([^"]+)"/g).sort(), [...views].sort(), 'Five main destinations and four supporting views are required.');
 const ids = matches(/\bid="([^"]+)"/g);
 assert.equal(new Set(ids).size, ids.length, 'Retained controls must have unique DOM IDs.');
 const extractElement = (marker, tag) => {
@@ -50,10 +50,10 @@ assert.ok(primary, 'Desktop primary navigation exists.');
 assert.deepEqual([...primary.matchAll(/data-view="([^"]+)"/g)].map(match=>match[1]), main, 'Desktop tabs use the requested order.');
 const mobile = html.match(/<nav class="mobile-bottom-nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
 assert.ok(mobile, 'Mobile primary navigation exists.');
-assert.deepEqual([...mobile.matchAll(/data-view="([^"]+)"/g)].map(match=>match[1]), main, 'Mobile has the same four main destinations.');
+assert.deepEqual([...mobile.matchAll(/data-view="([^"]+)"/g)].map(match=>match[1]), main, 'Mobile has the same five main destinations.');
 const category = html.match(/<nav class="category-bar"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
 assert.ok(category, 'Compact main navigation exists.');
-assert.deepEqual([...category.matchAll(/data-view="([^"]+)"/g)].map(match=>match[1]), [...main, 'alerts'], 'The full menu retains the four main destinations and separate Alerts.');
+assert.deepEqual([...category.matchAll(/data-view="([^"]+)"/g)].map(match=>match[1]), main, 'The full menu uses the five main destinations.');
 for (const nested of ['ask','medications','documents','symptoms','appointments','results','timeline']) {
   assert.ok(html.includes(`data-hub-panel="${nested}"`), `Useful ${nested} feature remains accessible inside its destination.`);
 }
@@ -78,8 +78,8 @@ const routeEnd = js.indexOf('const storagePrefix =', routeStart);
 assert.ok(routeStart >= 0 && routeEnd > routeStart, 'Actual route definitions can be exercised without starting the app.');
 const resolveRoute = vm.runInNewContext(js.slice(routeStart, routeEnd) + '\nresolveHubRoute;', {}, { timeout: 1000 });
 const routeFixtures = {
-  today: ['health','details'], health: ['health','details'], 'visit-prep': ['visit-prep',''], profile: ['profile',''],
-  scan: ['medications','medications'], add: ['add','quick-add'], diary: ['diary','symptoms'], alerts: ['alerts',''],
+  today: ['home',''], health: ['health','details'], 'visit-prep': ['visit-prep',''], profile: ['profile',''],
+  scan: ['scan',''], add: ['add','quick-add'], diary: ['diary','symptoms'], alerts: ['alerts',''],
   ask: ['health','ask'], medications: ['medications','medications'], documents: ['health','documents'],
   symptoms: ['diary','symptoms'], appointments: ['diary','appointments'], results: ['health','results'], timeline: ['health','timeline'],
   memory: ['profile',''], summary: ['visit-prep',''], visit: ['visit-prep',''], medicines: ['medications','medications'], prescriptions: ['medications','medications'], privacy: ['profile','']
@@ -87,8 +87,8 @@ const routeFixtures = {
 for (const [name, [view, panel]] of Object.entries(routeFixtures)) {
   assert.deepEqual(JSON.parse(JSON.stringify(resolveRoute(name))), { view, panel }, `The actual ${name} route preserves its intended destination.`);
 }
-assert.deepEqual(JSON.parse(JSON.stringify(resolveRoute('unknown-route'))), { view:'health', panel:'details' }, 'An unknown route returns to My Health.');
-assert.deepEqual(JSON.parse(JSON.stringify(resolveRoute(''))), { view:'health', panel:'details' }, 'An empty route opens My Health.');
+assert.deepEqual(JSON.parse(JSON.stringify(resolveRoute('unknown-route'))), { view:'home', panel:'' }, 'An unknown route returns to Home.');
+assert.deepEqual(JSON.parse(JSON.stringify(resolveRoute(''))), { view:'home', panel:'' }, 'An empty route opens Home.');
 assert.deepEqual(JSON.parse(JSON.stringify(resolveRoute('profile','details'))), { view:'profile', panel:'' }, 'Profile cannot reopen the retired nested details route.');
 assert.ok(html.includes('id="hub-breadcrumb"') && html.includes('id="hub-parent-link"'), 'All sections share one visible location and parent path.');
 assert.match(html, /<section class="session-verification-gate panel-card" id="session-verification-gate" role="status" aria-live="polite"[^>]*hidden>/, 'An accessible session-check status can replace private records while identity is unknown.');
@@ -122,86 +122,32 @@ const navigationContext = {
   document:{ body:{dataset:{}}, title:'', getElementById:id=>breadcrumbNodes[id], querySelectorAll:() => [], querySelector(selector) { if (selector === '#view-medications .medication-scan-options') return scanOptions; if (selector === '#view-medications [data-open-medication-scanner]') return scanAction; const view=selector.match(/^\[data-view-panel="([^"]+)"\]$/)?.[1]; return routeViews[view] || null; } },
   els:{views:Object.values(routeViews)}, location:routeLocation, history:routeHistory,
   $:selector=>storageNodes[selector] || null, $$:() => [], renderSessionAvailability() {}, refreshMedicationScheduleAvailability() {}, renderCompactToday() {}, hasUnassignedLegacyHealthData:() => false,
-  renderMedicationSchedule() {}, requestAnimationFrame:fn=>fn(), sessionStorage:{setItem() {}}, refreshMedicationCheckContext:() => Promise.resolve(), prefersReducedMotion:() => true,
+  renderMedicationSchedule() {}, renderMedicationDiary() {}, requestAnimationFrame:fn=>fn(), sessionStorage:{setItem() {}}, refreshMedicationCheckContext:() => Promise.resolve(), prefersReducedMotion:() => true,
   window:{scrollTo() {},dispatchEvent() {}}, CustomEvent:class { constructor(type, options) { this.type=type; this.detail=options.detail; } }
 };
 vm.createContext(navigationContext);
 vm.runInContext('let pendingScanRouteIntent=null; let scanRouteIntentRevision=0;\n' + js.slice(routeStart, routeEnd) + '\n' + js.slice(sessionOwnerStart, sessionOwnerEnd) + '\n' + js.slice(routeStorageStart, routeStorageEnd) + '\n' + js.slice(showStart, showEnd) + '\nthis.routeNavigate=showView; this.renderHubStorageStatus=renderStorageStatus;', navigationContext, { timeout:1000 });
 const canonicalFixtures = [
-  ['today','#health'], ['health','#health'], ['visit-prep','#visit-prep'], ['profile','#profile'],
-  ['scan','#medications'], ['add','#add'], ['diary','#symptoms'], ['alerts','#alerts'],
+  ['today','#home'], ['health','#health'], ['visit-prep','#visit-prep'], ['profile','#profile'],
+  ['scan','#scan'], ['add','#add'], ['diary','#symptoms'], ['alerts','#alerts'],
   ['ask','#ask'], ['medications','#medications'], ['documents','#documents'], ['symptoms','#symptoms'],
   ['appointments','#appointments'], ['results','#results'], ['timeline','#timeline']
 ];
 for (const [name, hash] of canonicalFixtures) {
   navigationContext.routeNavigate(name, true, false);
   assert.equal(breadcrumbNodes['hub-breadcrumb'].hidden, false, 'Every destination has a visible breadcrumb.');
-  assert.equal(breadcrumbStart.hidden, ['today','health','add'].includes(name), 'My Health appears only once in the root and Add paths.');
-  assert.equal(breadcrumbSeparator.hidden, ['today','health','add'].includes(name), 'The first separator is hidden when its home breadcrumb is hidden.');
+  assert.equal(breadcrumbStart.hidden, name === 'today', 'My Health appears only once in the root and Add paths.');
+  assert.equal(breadcrumbSeparator.hidden, name === 'today', 'The first separator is hidden when its home breadcrumb is hidden.');
   if (name === 'add') {
     assert.equal(breadcrumbNodes['hub-parent-link'].textContent, 'My Health', 'Add Health Detail keeps one linked My Health parent.');
     assert.equal(breadcrumbNodes['hub-parent-link'].hidden, false);
     assert.equal(breadcrumbNodes['hub-current-location'].textContent, 'Add Health Detail');
   }
-  if (name === 'scan') assert.equal(scanOptions.open, true, 'The Scan medication deep link reveals its collapsed scan actions.');
-  if (name === 'scan') assert.equal(scanAction.focused, true, 'The Scan medication deep link focuses the intended action.');
+
+
   assert.equal(routeLocation.hash, hash, `The actual ${name} navigation writes a copyable section alias.`);
   assert.deepEqual(JSON.parse(JSON.stringify(resolveRoute(hash.slice(1)))), JSON.parse(JSON.stringify(resolveRoute(name))), `A copied ${name} link restores the same section without history state.`);
 }
-scanOptions.open = false;
-scanAction.focused = false;
-navigationContext.routeNavigate('medications', false, false);
-assert.equal(scanOptions.open, false, 'Plain Medication navigation leaves Scan options collapsed.');
-assert.equal(scanAction.focused, false, 'Plain Medication navigation does not steal focus to a Pro scan action.');
-
-const scanRouteFrames = [];
-navigationContext.requestAnimationFrame = callback => scanRouteFrames.push(callback);
-const focusCountBeforeDeferred = scanAction.focusCount;
-navigationContext.accountSessionReady = false;
-navigationContext.accountSessionVerification = 'pending';
-navigationContext.activeHealthDataOwner = 'pending';
-navigationContext.localHealthAccountScope = '';
-navigationContext.routeNavigate('scan', true, false);
-assert.equal(scanOptions.open, false, 'A bookmarked scan route waits while account ownership is unverified.');
-navigationContext.authUser = { email:'scan-owner@example.test' };
-navigationContext.activeHealthDataOwner = 'account:scan-owner@example.test';
-navigationContext.accountSessionVerification = 'verified';
-navigationContext.accountSessionReady = true;
-navigationContext.accountSyncState = 'checking';
-navigationContext.renderHubStorageStatus();
-assert.equal(scanOptions.open, false, 'The scan route waits for the scheduled post-verification frame.');
-while (scanRouteFrames.length) scanRouteFrames.shift()();
-assert.equal(scanOptions.open, true, 'The pending scan intent is restored after the correct account owner is verified.');
-assert.equal(scanAction.focusCount, focusCountBeforeDeferred + 1, 'The resumed scan intent moves focus to its intended action.');
-
-scanOptions.open = false;
-scanAction.focused = false;
-const focusCountBeforeCancel = scanAction.focusCount;
-navigationContext.accountSessionReady = false;
-navigationContext.accountSessionVerification = 'pending';
-navigationContext.authUser = null;
-navigationContext.activeHealthDataOwner = 'pending';
-navigationContext.localHealthAccountScope = '';
-navigationContext.routeNavigate('scan', true, false);
-navigationContext.routeNavigate('health', true, false);
-navigationContext.routeNavigate('scan', true, false);
-navigationContext.accountSessionReady = true;
-navigationContext.accountSessionVerification = 'verified';
-navigationContext.activeHealthDataOwner = 'guest';
-navigationContext.localHealthAccountScope = 'guest';
-navigationContext.accountSyncState = 'not-signed-in';
-navigationContext.renderHubStorageStatus();
-while (scanRouteFrames.length) scanRouteFrames.shift()();
-assert.equal(scanOptions.open, true, 'Repeated navigation restores only the latest scan intent after verification.');
-assert.equal(scanAction.focusCount, focusCountBeforeCancel + 1, 'Repeated navigation focuses the target once.');
-
-scanOptions.open = false;
-scanAction.focused = false;
-navigationContext.routeNavigate('scan', true, false);
-navigationContext.routeNavigate('health', true, false);
-while (scanRouteFrames.length) scanRouteFrames.shift()();
-assert.equal(scanOptions.open, false, 'A scan intent cannot reopen its disclosure after the user navigates away.');
-assert.equal(scanAction.focusCount, focusCountBeforeCancel + 1, 'A canceled scan intent cannot steal focus later.');
 const destinationThemes = {
   medications:{ bg:'#F7FAFF', accent:'#0759B6' },
   symptoms:{ bg:'#F7FAFF', accent:'#0759B6' },
@@ -259,12 +205,12 @@ navigationContext.routeNavigate('timeline', false, false);
 assert.equal(breadcrumbStart.hidden, false, 'History retains the My Health home breadcrumb.');
 assert.equal(breadcrumbNodes['hub-parent-link'].hidden, true, 'History does not duplicate its My Health home breadcrumb.');
 navigationContext.routeNavigate('diary', true, false);
-assert.equal(breadcrumbNodes['hub-parent-link'].textContent, 'Visit Prep', 'Diary and appointments have the requested Visit Prep parent.');
+assert.equal(breadcrumbNodes['hub-parent-link'].textContent, 'Medication summary', 'Diary and appointments have the requested Visit Prep parent.');
 assert.equal(breadcrumbNodes['hub-parent-link'].dataset.view, 'visit-prep', 'The Diary parent returns to Visit Prep.');
 navigationContext.routeNavigate('medications', true, false);
-assert.equal(breadcrumbNodes['hub-current-location'].textContent, 'Medication', 'Medicines has a direct main section path.');
+assert.equal(breadcrumbNodes['hub-current-location'].textContent, 'My Medicines', 'Medicines has a direct main section path.');
 navigationContext.routeNavigate('ask', true, false);
-assert.equal(navigationContext.document.title, 'Ask DoctorAI · DoctorAI Personal Health Hub', 'Ask has a matching document title.');
+assert.equal(navigationContext.document.title, 'Ask DoctorAI · DoctorAI World', 'Ask has a matching document title.');
 const storageStart = js.indexOf('function renderStorageStatus(');
 const storageEnd = js.indexOf('function accountSyncScope(', storageStart);
 assert.ok(storageStart >= 0 && storageEnd > storageStart, 'Actual privacy status rendering is available.');
@@ -336,7 +282,7 @@ assert.ok(sections.medications.includes('data-hub-panel="medications"'), 'Medica
 assert.ok(js.includes('renderMedicationSchedule();') && html.includes('medication-schedule-core.js'), 'Standalone medicines renders the deterministic schedule tool.');
 assert.ok(sections['visit-prep'].includes('data-open-summary'), 'Visit prep opens the existing brief builder.');
 for (const target of ['data-care-summary-form','care-summary-reviewed','data-print-care-summary','data-copy-care-summary']) assert.ok(js.includes(target), `The reviewed brief flow retains ${target}.`);
-assert.ok(sections.medications.includes('id="view-scan"') && sections.medications.includes('data-open-medication-scanner'), 'Scan remains a tool inside standalone Medications.');
+assert.ok(sections.scan.includes('data-open-medication-scanner'), 'Scan is a standalone destination with a scanner action.');
 assert.ok(sections.add.includes('class="add-details-grid"') && sections.add.includes('data-modal="health"'), 'Add is an actual page with working health-entry targets.');
 assert.ok(sections.diary.includes('id="symptom-list"') && sections.diary.includes('id="upcoming-appointments-list"'), 'My Diary retains meaningful record lists, not just a destination selector.');
 assert.ok(!/data-view-panel="(?:ask|symptoms|appointments|results|timeline|documents)"/.test(html), 'Supporting record tools remain grouped under their main destination.');
@@ -609,6 +555,6 @@ async function verifySignOutResponseHandling() {
   }
 }
 verifyAccountResponseBoundaries().then(verifyAccountStateIsolation).then(verifySignOutResponseHandling).then(() => {
-console.log('Shared task navigation verified: My Health, Medication, Visit Prep and Profile; legacy Today redirects and standalone medication aliases; retained diary/appointment routes; privacy, account isolation, consent and clinical alert boundaries.');
+console.log('Shared task navigation verified: Home, Scan, My Medicines, Safety and Profile; retained legacy routes; retained diary/appointment routes; privacy, account isolation, consent and clinical alert boundaries.');
 }).catch(error => {console.error(error); process.exitCode=1;});
 

@@ -75,8 +75,8 @@ for (const name of fs.readdirSync(root).filter(name => name.endsWith('.html'))) 
   if (/<meta property="og:image" content=/.test(page)) assert.match(page, /<meta property="og:image:alt" content=/, `${name} must describe its Open Graph image.`);
   if (/<meta name="twitter:image" content=/.test(page)) assert.match(page, /<meta name="twitter:image:alt" content=/, `${name} must describe its Twitter image.`);
 }
-assert.match(read('health-hub.html'), /<meta property="og:image:alt" content="DoctorAI Personal Health Hub graphic/);
-assert.match(read('health-hub.html'), /<meta name="twitter:image:alt" content="DoctorAI Personal Health Hub graphic/);
+assert.match(read('health-hub.html'), /<meta property="og:image:alt" content="DoctorAI World/);
+assert.match(read('health-hub.html'), /<meta name="twitter:image:alt" content="DoctorAI World/);
 assert.match(read('terms.html'), /<meta property="og:image:alt" content="DoctorAI Personal Health Hub graphic/);
 assert.match(read('sitemap.xml'), /<loc>https:\/\/www\.doctoraiworld\.com\/about<\/loc>/);
 assert.match(read('sitemap.xml'), /<url><loc>https:\/\/www\.doctoraiworld\.com\/subscription<\/loc><lastmod>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z<\/lastmod><\/url>/);
